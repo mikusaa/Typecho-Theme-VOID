@@ -4,6 +4,8 @@ var VOID = {
     pjaxAbortRestorePending: false,
     emotePicker: null,
     emoteContentObserver: null,
+    emoteGeneration: 0,
+    emoteContentGeneration: 0,
     typographyGeneration: 0,
 
     safeRunPangu: function (root) {
@@ -262,36 +264,148 @@ var VOID = {
         VOID_Ui.bindDismissEvents();
     },
 
+    needsAnimatedEmotes: function (scope) {
+        return !!(scope && typeof scope.querySelector === 'function'
+            && scope.querySelector('.biaoqing--bangumi[data-animated-src]'));
+    },
+
+    ensureEmoteAssets: function (needCss) {
+        var hasUtil = typeof VOID_Util !== 'undefined' && VOID_Util;
+        var jsUrl = hasUtil ? VOID_Util.getLazyAsset('emotePickerJs') : '';
+        var cssUrl = needCss && hasUtil ? VOID_Util.getLazyAsset('emotePickerCss') : '';
+        var tasks = [];
+
+        if (!window.VoidEmotes && !jsUrl) {
+            return Promise.resolve(null);
+        }
+        if (cssUrl) {
+            tasks.push(VOID_Util.loadStylesheet(cssUrl));
+        }
+        if (!window.VoidEmotes) {
+            tasks.push(VOID_Util.loadScript(jsUrl));
+        }
+        if (tasks.length === 0) {
+            return Promise.resolve(window.VoidEmotes || null);
+        }
+        return Promise.all(tasks).then(function () {
+            return window.VoidEmotes || null;
+        });
+    },
+
     initEmotes: function () {
+        var self = this;
         var container = document.getElementById('void-comment-emotes');
         var target = document.getElementById('textarea');
+        var scope = document.getElementById('pjax-container') || document;
+        var needsPicker = !!(container && target);
+        var needsAnimated = this.needsAnimatedEmotes(scope);
+        var pickerGeneration;
+        var contentGeneration;
+        var cssUrl;
 
         if (this.emotePicker && typeof this.emotePicker.destroy === 'function') {
             this.emotePicker.destroy();
         }
-        this.emotePicker = null;
-
-        if (window.VoidEmotes && container && target) {
-            this.emotePicker = window.VoidEmotes.mount({
-                container: container,
-                target: target,
-                mode: 'inline'
-            });
-        }
-
-        this.initEmoteContent();
-    },
-
-    initEmoteContent: function () {
         if (this.emoteContentObserver && typeof this.emoteContentObserver.destroy === 'function') {
             this.emoteContentObserver.destroy();
         }
-        this.emoteContentObserver = window.VoidEmotes
-            ? window.VoidEmotes.observeContent(document.getElementById('pjax-container') || document)
-            : null;
+        this.emotePicker = null;
+        this.emoteContentObserver = null;
+        pickerGeneration = ++this.emoteGeneration;
+        contentGeneration = ++this.emoteContentGeneration;
+
+        if (!needsPicker && !needsAnimated) {
+            return;
+        }
+
+        if (window.VoidEmotes) {
+            if (needsPicker) {
+                cssUrl = typeof VOID_Util !== 'undefined' && VOID_Util
+                    ? VOID_Util.getLazyAsset('emotePickerCss')
+                    : '';
+                if (cssUrl) {
+                    VOID_Util.loadStylesheet(cssUrl).catch(function (err) {
+                        console.error('Emote stylesheet failed to load:', err);
+                    });
+                }
+                this.emotePicker = window.VoidEmotes.mount({
+                    container: container,
+                    target: target,
+                    mode: 'inline'
+                });
+            }
+            if (needsAnimated) {
+                this.emoteContentObserver = window.VoidEmotes.observeContent(scope);
+            }
+            return;
+        }
+
+        if (typeof VOID_Util === 'undefined' || !VOID_Util || !VOID_Util.getLazyAsset('emotePickerJs')) {
+            return;
+        }
+
+        this.ensureEmoteAssets(needsPicker).then(function (emotes) {
+            if (!emotes) {
+                return;
+            }
+            if (pickerGeneration === self.emoteGeneration
+                && needsPicker
+                && container.isConnected !== false
+                && target.isConnected !== false) {
+                self.emotePicker = emotes.mount({
+                    container: container,
+                    target: target,
+                    mode: 'inline'
+                });
+            }
+            if (contentGeneration === self.emoteContentGeneration
+                && needsAnimated
+                && (scope === document || scope.isConnected !== false)) {
+                self.emoteContentObserver = emotes.observeContent(scope);
+            }
+        }, function (err) {
+            console.error('Emotes failed to load:', err);
+        });
+    },
+
+    initEmoteContent: function () {
+        var self = this;
+        var scope = document.getElementById('pjax-container') || document;
+        var contentGeneration;
+
+        if (this.emoteContentObserver && typeof this.emoteContentObserver.destroy === 'function') {
+            this.emoteContentObserver.destroy();
+        }
+        this.emoteContentObserver = null;
+        contentGeneration = ++this.emoteContentGeneration;
+
+        if (window.VoidEmotes) {
+            this.emoteContentObserver = window.VoidEmotes.observeContent(scope);
+            return;
+        }
+
+        if (!this.needsAnimatedEmotes(scope)
+            || typeof VOID_Util === 'undefined'
+            || !VOID_Util
+            || !VOID_Util.getLazyAsset('emotePickerJs')) {
+            return;
+        }
+
+        this.ensureEmoteAssets(false).then(function (emotes) {
+            if (!emotes
+                || contentGeneration !== self.emoteContentGeneration
+                || (scope !== document && scope.isConnected === false)) {
+                return;
+            }
+            self.emoteContentObserver = emotes.observeContent(scope);
+        }, function (err) {
+            console.error('Emotes failed to load:', err);
+        });
     },
 
     destroyEmotes: function () {
+        this.emoteGeneration += 1;
+        this.emoteContentGeneration += 1;
         if (this.emotePicker && typeof this.emotePicker.destroy === 'function') {
             this.emotePicker.destroy();
         }

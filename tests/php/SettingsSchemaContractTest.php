@@ -305,6 +305,14 @@ $frontend = VOID_Settings_FrontendConfig::build($frontendSettings, array(
     'emotesBase' => '/emotes/',
     'votePath' => '/action/void?',
     'fontStylesheets' => array('serif' => '/serif.css'),
+    'lazyAssets' => array(
+        'prismJs' => '/assets/libs/prism/prism.js',
+        'hyphenJs' => '/assets/libs/hyphen/hyphen.js',
+        'photoswipeJs' => '/assets/libs/photoswipe/photoswipe-bundle.js',
+        'photoswipeCss' => '/assets/libs/photoswipe/photoswipe.css',
+        'emotePickerJs' => '/assets/libs/emotes/emote-picker.js',
+        'emotePickerCss' => '/assets/libs/emotes/emote-picker.css'
+    ),
     'version' => 4,
     'lightBg' => '',
     'darkBg' => '',
@@ -316,9 +324,27 @@ $frontend = VOID_Settings_FrontendConfig::build($frontendSettings, array(
 $expectedFrontendKeys = array(
     'colorScheme', 'indexStyle', 'lazyload', 'enableMath', 'PJAX', 'headerMode',
     'lineNumbers', 'VOIDPlugin', 'searchBase', 'home', 'buildTime', 'mathJaxUrl',
-    'emotesBase', 'votePath', 'fontStylesheets', 'version'
+    'emotesBase', 'votePath', 'fontStylesheets', 'lazyAssets', 'version'
 );
 settingsContractAssertSame($expectedFrontendKeys, array_keys($frontend), 'FrontendConfig 只投影显式公开字段，已移除的背景标志与 isDev 不再输出');
+settingsContractAssertSame(
+    array(
+        'prismJs' => '/assets/libs/prism/prism.js',
+        'hyphenJs' => '/assets/libs/hyphen/hyphen.js',
+        'photoswipeJs' => '/assets/libs/photoswipe/photoswipe-bundle.js',
+        'photoswipeCss' => '/assets/libs/photoswipe/photoswipe.css',
+        'emotePickerJs' => '/assets/libs/emotes/emote-picker.js',
+        'emotePickerCss' => '/assets/libs/emotes/emote-picker.css'
+    ),
+    $frontend['lazyAssets'],
+    'FrontendConfig 保留 lazyAssets 资源映射'
+);
+$frontendWithInvalidLazyAssets = VOID_Settings_FrontendConfig::build($frontendSettings, array(
+    'lazyAssets' => 'invalid'
+));
+settingsContractAssertSame(array(), $frontendWithInvalidLazyAssets['lazyAssets'], 'FrontendConfig 将非数组 lazyAssets 归一为空数组');
+$frontendWithoutLazyAssets = VOID_Settings_FrontendConfig::build($frontendSettings, array());
+settingsContractAssertSame(array(), $frontendWithoutLazyAssets['lazyAssets'], 'FrontendConfig 缺少 lazyAssets 时默认为空数组');
 settingsContractAssertSame('4', $frontend['version'], 'FrontendConfig 统一版本字符串类型');
 settingsContractAssertSame(false, array_key_exists('head', $frontend), '自由格式 head 不公开到 VOIDConfig');
 settingsContractAssertSame(false, array_key_exists('unknownCustomSetting', $frontend), '未知高级设置不公开到 VOIDConfig');

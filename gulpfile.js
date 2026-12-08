@@ -27,25 +27,23 @@ var watchOptions = {
 };
 
 var dependencyCssSources = [
-    './assets/libs/photoswipe/photoswipe.css',
-    './assets/libs/emotes/emote-picker.css',
     './assets/libs/littlefoot/littlefoot.css',
     './assets/libs/pjax/np.css',
     './assets/libs/tocbot/tocbot.css'
 ];
 
 var dependencyJsSources = [
-    './assets/libs/photoswipe/photoswipe.umd.min.js',
-    './assets/libs/photoswipe/photoswipe-lightbox.umd.min.js',
-    './assets/libs/emotes/emote-picker.js',
     './assets/libs/headroom/headroom.min.js',
-    './assets/libs/hyphen/hyphen.js',
     './assets/libs/littlefoot/littlefoot.js',
     './assets/libs/pangu/pangu.js',
     './assets/libs/pjax/np.js',
     './assets/libs/pjax/void-pjax.js',
-    './assets/libs/prism/prism.js',
     './assets/libs/tocbot/tocbot.min.js'
+];
+
+var photoswipeJsSources = [
+    './assets/libs/photoswipe/photoswipe.umd.min.js',
+    './assets/libs/photoswipe/photoswipe-lightbox.umd.min.js'
 ];
 
 var scssSources = [
@@ -193,7 +191,7 @@ gulp.task('pack:css:admin', function () {
     );
 });
 
-// 后台表情选择器独立加载，需要内容哈希避免 Service Worker 留住旧内核
+// 表情选择器独立按需加载，需要内容哈希避免 Service Worker 留住旧内核
 gulp.task('pack:css:emotes', function () {
     return writeRevisioned(
         gulp.src('./assets/libs/emotes/emote-picker.css')
@@ -201,6 +199,17 @@ gulp.task('pack:css:emotes', function () {
             .pipe(minify()),
         path.join(productionRoot, 'assets/libs/emotes'),
         'css_emotes'
+    );
+});
+
+// PhotoSwipe 灯箱样式独立按需加载
+gulp.task('pack:css:photoswipe', function () {
+    return writeRevisioned(
+        gulp.src('./assets/libs/photoswipe/photoswipe.css')
+            .pipe(prefix(prefixerOptions))
+            .pipe(minify()),
+        path.join(productionRoot, 'assets/libs/photoswipe'),
+        'css_photoswipe'
     );
 });
 
@@ -226,13 +235,44 @@ gulp.task('pack:js:dep', function () {
     );
 });
 
-// 后台表情选择器独立加载，需要内容哈希避免 Service Worker 留住旧内核
+// 表情选择器独立按需加载，需要内容哈希避免 Service Worker 留住旧内核
 gulp.task('pack:js:emotes', function () {
     return writeRevisioned(
         gulp.src('./assets/libs/emotes/emote-picker.js')
             .pipe(uglify()),
         path.join(productionRoot, 'assets/libs/emotes'),
         'js_emotes'
+    );
+});
+
+// PhotoSwipe 灯箱脚本合并后独立按需加载
+gulp.task('pack:js:photoswipe', function () {
+    return writeRevisioned(
+        gulp.src(photoswipeJsSources)
+            .pipe(concat('photoswipe-bundle.js'))
+            .pipe(uglify()),
+        path.join(productionRoot, 'assets/libs/photoswipe'),
+        'js_photoswipe'
+    );
+});
+
+// Prism 代码高亮脚本独立按需加载
+gulp.task('pack:js:prism', function () {
+    return writeRevisioned(
+        gulp.src('./assets/libs/prism/prism.js')
+            .pipe(uglify()),
+        path.join(productionRoot, 'assets/libs/prism'),
+        'js_prism'
+    );
+});
+
+// Hyphen 英文断词脚本独立按需加载
+gulp.task('pack:js:hyphen', function () {
+    return writeRevisioned(
+        gulp.src('./assets/libs/hyphen/hyphen.js')
+            .pipe(uglify()),
+        path.join(productionRoot, 'assets/libs/hyphen'),
+        'js_hyphen'
     );
 });
 
@@ -354,6 +394,7 @@ gulp.task('build', gulp.series(
                 'pack:css:main',
                 'pack:css:admin',
                 'pack:css:emotes',
+                'pack:css:photoswipe',
                 'pack:css:dep',
                 'pack:js:void',
                 'pack:js:header-source',
@@ -361,6 +402,9 @@ gulp.task('build', gulp.series(
                 'pack:js:main',
                 'pack:js:header',
                 'pack:js:emotes',
+                'pack:js:photoswipe',
+                'pack:js:prism',
+                'pack:js:hyphen',
                 'pack:js:dep'
             ),
             'md5'
@@ -394,6 +438,12 @@ gulp.task('dev:css:emotes', function () {
     return gulp.src('./assets/libs/emotes/emote-picker.css')
         .pipe(prefix(prefixerOptions))
         .pipe(gulp.dest(path.join(developmentRoot, 'assets/libs/emotes')));
+});
+
+gulp.task('dev:css:photoswipe', function () {
+    return gulp.src('./assets/libs/photoswipe/photoswipe.css')
+        .pipe(prefix(prefixerOptions))
+        .pipe(gulp.dest(path.join(developmentRoot, 'assets/libs/photoswipe')));
 });
 
 gulp.task('dev:js:header', function () {
@@ -434,6 +484,22 @@ gulp.task('dev:js:main', function () {
 gulp.task('dev:js:emotes', function () {
     return gulp.src('./assets/libs/emotes/emote-picker.js')
         .pipe(gulp.dest(path.join(developmentRoot, 'assets/libs/emotes')));
+});
+
+gulp.task('dev:js:photoswipe', function () {
+    return gulp.src(photoswipeJsSources)
+        .pipe(concat('photoswipe-bundle.js'))
+        .pipe(gulp.dest(path.join(developmentRoot, 'assets/libs/photoswipe')));
+});
+
+gulp.task('dev:js:prism', function () {
+    return gulp.src('./assets/libs/prism/prism.js')
+        .pipe(gulp.dest(path.join(developmentRoot, 'assets/libs/prism')));
+});
+
+gulp.task('dev:js:hyphen', function () {
+    return gulp.src('./assets/libs/hyphen/hyphen.js')
+        .pipe(gulp.dest(path.join(developmentRoot, 'assets/libs/hyphen')));
 });
 
 gulp.task('dev:move:php', function () {
@@ -479,6 +545,7 @@ gulp.task('dev-build', gulp.series(gulp.parallel('clean:dev', 'clean:legacy'), g
     'dev:css:main',
     'dev:css:admin',
     'dev:css:emotes',
+    'dev:css:photoswipe',
     'dev:js:header',
     'dev:js:dep',
     'dev:js:void',
@@ -486,6 +553,9 @@ gulp.task('dev-build', gulp.series(gulp.parallel('clean:dev', 'clean:legacy'), g
     'dev:js:editor-source',
     'dev:js:main',
     'dev:js:emotes',
+    'dev:js:photoswipe',
+    'dev:js:prism',
+    'dev:js:hyphen',
     'dev:move'
 )));
 
@@ -508,6 +578,11 @@ gulp.task('watch', gulp.series('dev-build', function watchDevelopment() {
             watchOptions,
             gulp.series('dev:css:emotes')
         ),
+        gulp.watch(
+            './assets/libs/photoswipe/photoswipe.css',
+            watchOptions,
+            gulp.series('dev:css:photoswipe')
+        ),
         gulp.watch('./assets/libs/header/**/*.js', watchOptions, gulp.series('dev:js:header')),
         gulp.watch(dependencyJsSources, watchOptions, gulp.series('dev:js:dep')),
         gulp.watch(headerJsSources, watchOptions, gulp.series('dev:js:header-source')),
@@ -519,6 +594,9 @@ gulp.task('watch', gulp.series('dev-build', function watchDevelopment() {
             watchOptions,
             gulp.series('dev:js:emotes')
         ),
+        gulp.watch(photoswipeJsSources, watchOptions, gulp.series('dev:js:photoswipe')),
+        gulp.watch('./assets/libs/prism/prism.js', watchOptions, gulp.series('dev:js:prism')),
+        gulp.watch('./assets/libs/hyphen/hyphen.js', watchOptions, gulp.series('dev:js:hyphen')),
         gulp.watch(runtimePhpSources, watchOptions, gulp.series('dev:move:php')),
         gulp.watch('./assets/VOIDCacheRule.js', watchOptions, gulp.series('dev:move:assets')),
         gulp.watch('./assets/fonts/*', watchOptions, gulp.series('dev:move:fonts')),

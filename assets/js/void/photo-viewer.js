@@ -4,6 +4,14 @@ var VOID_PhotoSwipe = {
     handlers: null,
     sourceLink: null,
     isDestroying: false,
+    generation: 0,
+    openGeneration: 0,
+
+    hasLazyAssets: function () {
+        return !!(typeof VOID_Util !== 'undefined' && VOID_Util
+            && typeof VOID_Util.getLazyAsset === 'function'
+            && VOID_Util.getLazyAsset('photoswipeJs'));
+    },
 
     getSafeAreaElement: function () {
         var element = window.pswp && window.pswp.element;
@@ -271,7 +279,7 @@ var VOID_PhotoSwipe = {
     canActivateLink: function (link, event) {
         var target;
 
-        if (!this.lightbox || !link || !VOID_Util.isPrimaryClick(event)
+        if ((!this.lightbox && !this.hasLazyAssets()) || !link || !VOID_Util.isPrimaryClick(event)
             || link.hasAttribute('download')) {
             return false;
         }
@@ -379,16 +387,15 @@ var VOID_PhotoSwipe = {
         };
     },
 
-    init: function (root) {
+    ensureLightbox: function () {
         var self = this;
 
-        this.destroy();
-        this.root = root || document.getElementById('pjax-container') || document;
-        if (!this.root
-            || !this.root.querySelector('a[data-void-image-zoom]')
-            || typeof window.PhotoSwipe !== 'function'
+        if (this.lightbox) {
+            return this.lightbox;
+        }
+        if (typeof window.PhotoSwipe !== 'function'
             || typeof window.PhotoSwipeLightbox !== 'function') {
-            return;
+            return null;
         }
 
         this.lightbox = new window.PhotoSwipeLightbox(this.getOptions());
@@ -405,24 +412,85 @@ var VOID_PhotoSwipe = {
             self.syncLoadedDimensions(event);
         });
         this.lightbox.init();
+        return this.lightbox;
+    },
+
+    init: function (root) {
+        var self = this;
+
+        this.destroy();
+        this.generation += 1;
+        this.openGeneration += 1;
+        this.root = root || document.getElementById('pjax-container') || document;
+        if (!this.root || !this.root.querySelector('a[data-void-image-zoom]')) {
+            return;
+        }
+        if (!this.ensureLightbox() && !this.hasLazyAssets()) {
+            return;
+        }
 
         this.handlers = {
             click: function (event) {
                 var link = self.findLink(event.target);
                 var itemData;
+                var generation;
+                var openGeneration;
+                var point;
+
                 if (!self.canActivateLink(link, event)) {
                     return;
                 }
                 itemData = self.getItemData(link);
-                if (itemData && self.open(link, event, itemData)) {
-                    event.preventDefault();
+                if (!itemData) {
+                    return;
                 }
+                if (self.lightbox) {
+                    if (self.open(link, event, itemData)) {
+                        event.preventDefault();
+                    }
+                    return;
+                }
+
+                event.preventDefault();
+                generation = self.generation;
+                openGeneration = ++self.openGeneration;
+                point = self.getInitialPoint(event);
+                Promise.all([
+                    VOID_Util.loadStylesheet(VOID_Util.getLazyAsset('photoswipeCss')),
+                    VOID_Util.loadScript(VOID_Util.getLazyAsset('photoswipeJs'))
+                ]).then(function () {
+                    if (generation !== self.generation
+                        || openGeneration !== self.openGeneration
+                        || !self.root
+                        || !self.root.contains(link)) {
+                        return;
+                    }
+                    if (self.ensureLightbox()) {
+                        self.open(
+                            link,
+                            point ? { clientX: point.x, clientY: point.y } : null,
+                            itemData
+                        );
+                    }
+                }, function (err) {
+                    var fallbackHref = link.href || link.getAttribute('href');
+                    console.error('PhotoSwipe failed to load:', err);
+                    if (generation === self.generation
+                        && openGeneration === self.openGeneration
+                        && fallbackHref
+                        && window.location
+                        && typeof window.location.assign === 'function') {
+                        window.location.assign(fallbackHref);
+                    }
+                });
             }
         };
         this.root.addEventListener('click', this.handlers.click, false);
     },
 
     destroy: function () {
+        this.generation += 1;
+        this.openGeneration += 1;
         if (this.root && this.handlers) {
             this.root.removeEventListener('click', this.handlers.click, false);
         }

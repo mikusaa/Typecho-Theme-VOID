@@ -495,6 +495,24 @@ var VOID_Content = {
         var selector = scope !== document && scope.matches('.yue')
             ? 'pre code' : '.yue pre code';
         var codeBlocks = scope.querySelectorAll(selector);
+        var prism;
+        var prismUrl;
+
+        function getPrism() {
+            return window.Prism || (typeof Prism !== 'undefined' ? Prism : null);
+        }
+
+        function runHighlight(targetRoot, prismApi) {
+            if (targetRoot && targetRoot !== document && typeof prismApi.highlightAllUnder === 'function') {
+                prismApi.highlightAllUnder(targetRoot);
+            } else {
+                prismApi.highlightAll();
+            }
+        }
+
+        if (codeBlocks.length === 0) {
+            return;
+        }
 
         for (var index = 0; index < codeBlocks.length; index++) {
             var item = codeBlocks[index];
@@ -511,11 +529,31 @@ var VOID_Content = {
             item.setAttribute('class', classStr);
         }
 
-        if (root && root !== document && typeof Prism.highlightAllUnder === 'function') {
-            Prism.highlightAllUnder(root);
-        } else {
-            Prism.highlightAll();
+        prism = getPrism();
+        if (prism && typeof prism.highlightAll === 'function') {
+            runHighlight(root, prism);
+            return;
         }
+
+        prismUrl = typeof VOID_Util !== 'undefined' && VOID_Util
+            ? VOID_Util.getLazyAsset('prismJs')
+            : '';
+        if (!prismUrl) {
+            return;
+        }
+
+        VOID_Util.loadScript(prismUrl, function () {
+            window.Prism = window.Prism || {};
+            window.Prism.manual = true;
+        }).then(function () {
+            var loadedPrism = getPrism();
+            if ((scope === document || scope.isConnected !== false)
+                && loadedPrism && typeof loadedPrism.highlightAll === 'function') {
+                runHighlight(root, loadedPrism);
+            }
+        }, function (err) {
+            console.error('Prism failed to load:', err);
+        });
     },
 
     restoreLittlefootReferenceIds: function () {
@@ -1000,14 +1038,17 @@ var VOID_Content = {
     },
 
     hyphenate: function () {
-        if (!window.Hypher || typeof window.Hypher.hyphenateElement !== 'function') {
-            return;
-        }
-
         var paragraphs = document.querySelectorAll('div.articleBody p, div.articleBody blockquote');
-        for (var index = 0; index < paragraphs.length; index++) {
-            var item = paragraphs[index];
-            var text = item.textContent || '';
+        var targets = [];
+        var index;
+        var item;
+        var text;
+        var hyphenUrl;
+        var generation;
+
+        for (index = 0; index < paragraphs.length; index++) {
+            item = paragraphs[index];
+            text = item.textContent || '';
 
             // Alert markup and fallback markers are structured content, not prose to hyphenate.
             if (item.closest('.void-alert') || /\[!|\[\/?notice\b/i.test(text)) {
@@ -1019,7 +1060,43 @@ var VOID_Content = {
                 continue;
             }
 
-            window.Hypher.hyphenateElement(item, 'en-us');
+            targets.push(item);
         }
+
+        if (targets.length === 0) {
+            return;
+        }
+
+        if (window.Hypher && typeof window.Hypher.hyphenateElement === 'function') {
+            for (index = 0; index < targets.length; index++) {
+                item = targets[index];
+                window.Hypher.hyphenateElement(item, 'en-us');
+            }
+            return;
+        }
+
+        hyphenUrl = typeof VOID_Util !== 'undefined' && VOID_Util
+            ? VOID_Util.getLazyAsset('hyphenJs')
+            : '';
+        if (!hyphenUrl) {
+            return;
+        }
+
+        generation = typeof VOID !== 'undefined' ? VOID.typographyGeneration : 0;
+        VOID_Util.loadScript(hyphenUrl).then(function () {
+            if ((typeof VOID !== 'undefined' && generation !== VOID.typographyGeneration)
+                || !window.Hypher || typeof window.Hypher.hyphenateElement !== 'function') {
+                return;
+            }
+
+            for (var targetIndex = 0; targetIndex < targets.length; targetIndex++) {
+                var target = targets[targetIndex];
+                if (target.isConnected !== false) {
+                    window.Hypher.hyphenateElement(target, 'en-us');
+                }
+            }
+        }, function (err) {
+            console.error('Hyphen failed to load:', err);
+        });
     }
 };

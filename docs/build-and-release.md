@@ -44,12 +44,15 @@
 输出，再并行处理 CSS、JavaScript 与独立资源：
 
 1. `assets/VOID.scss` 经 Sass、Autoprefixer 和压缩生成带内容哈希的主 CSS。
-2. 第三方 CSS、后台 CSS 和表情选择器 CSS 分别处理，保持各自加载边界。
+2. 核心第三方 CSS（`bundle-[hash].css`）、后台 CSS（`editor-admin-[hash].css`）与按需样式
+   （`photoswipe-[hash].css`、`emote-picker-[hash].css`）分别处理，保持各自加载边界。
 3. `assets/js/header/`、`assets/js/void/`、`assets/js/editor/` 按各自 source list 连接、
    压缩并生成 `header-[hash].js`、`VOID-[hash].js`、`editor-[hash].js`。
-4. 页头依赖与前台依赖分别连接为 `bundle-header-[hash].js` 和 `bundle-[hash].js`。
-5. `assets/check_update.js`、`assets/service-worker-registration.js` 以及表情选择器脚本保持
-   独立，并分别生成内容哈希文件。
+4. 页头核心依赖与前台核心依赖分别连接为 `bundle-header-[hash].js` 和 `bundle-[hash].js`。
+5. `assets/check_update.js`、`assets/service-worker-registration.js` 以及独立按需资源
+   （`prism-[hash].js`、`hyphen-[hash].js`、`photoswipe-bundle-[hash].js`、`photoswipe-[hash].css`、
+   `emote-picker-[hash].js`、`emote-picker-[hash].css`）分别生成内容哈希文件，经
+   `VOIDConfig.lazyAssets` 向前端暴露并在需要时懒加载。
 6. revision manifest 驱动 PHP 中逻辑资源名的引用改写；禁止在源码中硬编码某次构建的
    哈希文件名。
 7. 根模板、`includes/`、`libs/`、许可证、README、设置示例、字体和必要运行资源被复制到
@@ -62,13 +65,13 @@
 
 ## 页面加载关系
 
-`includes/head.php` 依次加载页头依赖 `bundle-header.js`、内联序列化后的
-`window.VOIDConfig`，再加载第一方 `header.js`。生产构建会把这些逻辑名改写为同次构建的
-哈希资源。
+`includes/head.php` 内联序列化 `window.VOIDConfig`（含 `lazyAssets` 映射的 `prism`、
+`hyphen`、`photoswipe`、`emote-picker` 独立资源地址）并加载第一方 `header.js`。生产构建
+会把这些逻辑名改写为同次构建的哈希资源。
 
 `includes/footer.php` 先用 `application/json` 节点提供 Service Worker 配置，再依次加载
-`service-worker-registration.js`、前台依赖 `bundle.js` 和第一方 `VOID.js`。管理员配置的
-`pjaxreload` 仍由模板按请求输出，不属于静态资源连接过程。
+`service-worker-registration.js`、页头依赖 `bundle-header.js`、前台核心依赖 `bundle.js`
+和第一方 `VOID.js`。管理员配置的 `pjaxreload` 仍由模板按请求输出，不属于静态资源连接过程。
 
 Typecho 的文章和独立页面后台 Hook 调用 `Utils::addButton()`，按既有边界加载独立的表情
 选择器、`editor.js`、表情选择器样式和 `editor-admin.css`；生产引用同样由构建改写为内容
@@ -97,7 +100,7 @@ Typecho 安装在子目录时，只要把 `VOIDCacheRule.js` 放在 Typecho 根�
 | 表情清单 `packs.json`、`packs/*.json` | 网络优先，失败时回退缓存 | `emote-static-native-v6`，140 条 |
 | Bangumi 海报 | 缓存优先 | `emote-static-native-v6` |
 | Fontsource 字体（路径含版本） | 缓存优先 | `font-assets-native-v1`，160 条 |
-| 主题 `assets/` 下的内容哈希 JS、CSS（含嵌套子目录），以及 `assets/libs/<名称>/<版本号>/` 下的文件 | 缓存优先 | `immutable-assets-native-v1`，100 条 |
+| 主题 `assets/` 下的内容哈希 JS、CSS（含嵌套子目录的 `prism`、`hyphen`、`photoswipe`、`emote-picker` 等按需资源），以及 `assets/libs/<名称>/<版本号>/` 下的文件 | 缓存优先 | `immutable-assets-native-v1`，100 条 |
 | 站点 `usr/` 下的其他文件（上传附件、插件资源、未带哈希的主题文件） | 网络优先，失败时回退缓存 | `static-assets-native-v6`，200 条 |
 
 Worker 只接管同源请求，Gravatar 头像等第三方请求直接走网络和浏览器 HTTP 缓存；曾用于

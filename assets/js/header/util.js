@@ -1,4 +1,91 @@
+/* global Promise */
+
 VOID_Util = {
+    _scriptPromises: {},
+    _stylePromises: {},
+
+    getLazyAsset: function (key) {
+        return (typeof VOIDConfig !== 'undefined' && VOIDConfig && VOIDConfig.lazyAssets
+            && VOIDConfig.lazyAssets[key]) || '';
+    },
+
+    loadScript: function (url, beforeLoad) {
+        if (!url) {
+            return Promise.reject(new Error('Missing script URL'));
+        }
+        if (VOID_Util._scriptPromises[url]) {
+            return VOID_Util._scriptPromises[url];
+        }
+
+        VOID_Util._scriptPromises[url] = new Promise(function (resolve, reject) {
+            var parent = document.head || document.documentElement;
+            var script;
+
+            if (typeof beforeLoad === 'function') {
+                beforeLoad();
+            }
+
+            script = document.createElement('script');
+            script.async = true;
+            script.src = url;
+            script.onload = function () {
+                resolve();
+            };
+            script.onerror = function () {
+                if (script.parentNode) {
+                    script.parentNode.removeChild(script);
+                }
+                delete VOID_Util._scriptPromises[url];
+                reject(new Error('Failed to load script: ' + url));
+            };
+            parent.appendChild(script);
+        });
+
+        return VOID_Util._scriptPromises[url];
+    },
+
+    loadStylesheet: function (url) {
+        var existing;
+        var index;
+
+        if (!url) {
+            return Promise.resolve();
+        }
+        if (VOID_Util._stylePromises[url]) {
+            return VOID_Util._stylePromises[url];
+        }
+
+        existing = document.querySelectorAll('link[rel="stylesheet"]');
+        for (index = 0; index < existing.length; index++) {
+            if (existing[index].getAttribute('href') === url) {
+                VOID_Util._stylePromises[url] = Promise.resolve();
+                return VOID_Util._stylePromises[url];
+            }
+        }
+
+        VOID_Util._stylePromises[url] = new Promise(function (resolve, reject) {
+            var parent = document.head || document.documentElement;
+            var link = document.createElement('link');
+
+            link.rel = 'stylesheet';
+            link.href = url;
+            link.setAttribute('rel', 'stylesheet');
+            link.setAttribute('href', url);
+            link.onload = function () {
+                resolve();
+            };
+            link.onerror = function () {
+                if (link.parentNode) {
+                    link.parentNode.removeChild(link);
+                }
+                delete VOID_Util._stylePromises[url];
+                reject(new Error('Failed to load stylesheet: ' + url));
+            };
+            parent.appendChild(link);
+        });
+
+        return VOID_Util._stylePromises[url];
+    },
     throttle: function (fn, delay, atleast) {
         var timer = null;
         var previous = null;

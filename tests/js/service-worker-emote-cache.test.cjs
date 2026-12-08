@@ -422,6 +422,10 @@ test('hashed and versioned theme assets are cache-first in their dedicated immut
         localUrl('/usr/themes/VOID/assets/bundle-a00d82e627.css'),
         localUrl('/usr/themes/VOID/assets/libs/emotes/emote-picker-0123456789.js'),
         localUrl('/usr/themes/VOID/assets/libs/emotes/emote-picker-abcdef0123.css'),
+        localUrl('/usr/themes/VOID/assets/libs/prism/prism-0123456789.js'),
+        localUrl('/usr/themes/VOID/assets/libs/hyphen/hyphen-abcdef0123.js'),
+        localUrl('/usr/themes/VOID/assets/libs/photoswipe/photoswipe-bundle-1234567890.js'),
+        localUrl('/usr/themes/VOID/assets/libs/photoswipe/photoswipe-fedcba9876.css'),
         localUrl('/usr/themes/VOID/assets/libs/mathjax/4.1.3/tex-svg.js')
     ];
     let fetchCount = 0;

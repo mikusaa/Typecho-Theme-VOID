@@ -46,7 +46,11 @@ const developmentAssets = Object.freeze([
     'assets/header.js',
     'assets/service-worker-registration.js',
     'assets/libs/emotes/emote-picker.css',
-    'assets/libs/emotes/emote-picker.js'
+    'assets/libs/emotes/emote-picker.js',
+    'assets/libs/photoswipe/photoswipe.css',
+    'assets/libs/photoswipe/photoswipe-bundle.js',
+    'assets/libs/prism/prism.js',
+    'assets/libs/hyphen/hyphen.js'
 ]);
 const productionAssets = Object.freeze([
     ['assets', /^VOID-[a-f0-9]+\.css$/],
@@ -60,7 +64,11 @@ const productionAssets = Object.freeze([
     ['assets', /^header-[a-f0-9]+\.js$/],
     ['assets', /^service-worker-registration-[a-f0-9]+\.js$/],
     ['assets/libs/emotes', /^emote-picker-[a-f0-9]+\.css$/],
-    ['assets/libs/emotes', /^emote-picker-[a-f0-9]+\.js$/]
+    ['assets/libs/emotes', /^emote-picker-[a-f0-9]+\.js$/],
+    ['assets/libs/photoswipe', /^photoswipe-[a-f0-9]+\.css$/],
+    ['assets/libs/photoswipe', /^photoswipe-bundle-[a-f0-9]+\.js$/],
+    ['assets/libs/prism', /^prism-[a-f0-9]+\.js$/],
+    ['assets/libs/hyphen', /^hyphen-[a-f0-9]+\.js$/]
 ]);
 
 async function listFiles(directory, prefix = '') {
@@ -166,15 +174,22 @@ async function requireSingleAsset(outputRoot, directory, pattern) {
 }
 
 async function checkPhpAssetReferences(outputRoot, assets) {
-    const phpFiles = (await discoverRuntimePhp()).map((relativePath) =>
+    const runtimePhp = await discoverRuntimePhp();
+    const phpFiles = runtimePhp.map((relativePath) =>
         path.join(outputRoot, ...relativePath.split('/'))
     );
     const sources = await Promise.all(phpFiles.map((filePath) => fs.readFile(filePath, 'utf8')));
     const combined = sources.join('\n');
+    const headIndex = runtimePhp.indexOf('includes/head.php');
+    const headSource = headIndex >= 0 ? sources[headIndex] : '';
 
     for (const asset of assets) {
-        if (!combined.includes(`/assets/${asset.slice('assets/'.length)}`)) {
+        const reference = `/assets/${asset.slice('assets/'.length)}`;
+        if (!combined.includes(reference)) {
             throw new Error(`Build PHP does not reference ${asset}`);
+        }
+        if (asset.startsWith('assets/libs/') && !headSource.includes(reference)) {
+            throw new Error(`Build includes/head.php does not reference lazy asset ${asset}`);
         }
     }
 }

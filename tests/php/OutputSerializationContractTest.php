@@ -528,6 +528,18 @@ if (is_array($voidConfig)) {
         $voidConfig['fontStylesheets']['serif'],
         'VOIDConfig 提供动态 Serif 本地样式地址'
     );
+    outputSerializationAssertSame(
+        array(
+            'prismJs' => 'https://example.test/usr/themes/VOID/assets/libs/prism/prism.js',
+            'hyphenJs' => 'https://example.test/usr/themes/VOID/assets/libs/hyphen/hyphen.js',
+            'photoswipeJs' => 'https://example.test/usr/themes/VOID/assets/libs/photoswipe/photoswipe-bundle.js',
+            'photoswipeCss' => 'https://example.test/usr/themes/VOID/assets/libs/photoswipe/photoswipe.css',
+            'emotePickerJs' => 'https://example.test/usr/themes/VOID/assets/libs/emotes/emote-picker.js',
+            'emotePickerCss' => 'https://example.test/usr/themes/VOID/assets/libs/emotes/emote-picker.css'
+        ),
+        $voidConfig['lazyAssets'],
+        'VOIDConfig 提供全部 6 个按需资源的主题地址'
+    );
     outputSerializationAssertSame($GLOBALS['VOIDVersion'], $voidConfig['version'], 'VOIDConfig 保留含攻击字符的版本字符串');
 }
 
@@ -692,6 +704,12 @@ outputSerializationAssertSame(
         && strpos($footerSource, '/assets/bundle-header.js') < strpos($footerSource, '/assets/bundle.js'),
     'footer 在 bundle.js 之前加载 bundle-header.js'
 );
+outputSerializationAssertContains(
+    "<script src=\"<?php Utils::indexTheme('/assets/bundle.js'); ?>\"></script>",
+    $footerSource,
+    'footer 加载 bundle.js 不再附带 Prism 的 data-manual 属性'
+);
+outputSerializationAssertNotContains('data-manual', $footerSource, 'footer 不再保留 data-manual 属性');
 
 $GLOBALS['VOIDSetting'] = array('defaultBanner' => $attackBannerUrl);
 $ldjsonTemplate = dirname(__DIR__, 2) . '/includes/ldjson.php';

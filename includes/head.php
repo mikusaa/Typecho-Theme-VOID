@@ -102,6 +102,24 @@ if (isset($_POST['void_action'])) {
         Utils::indexTheme('/assets/fonts/fontsource/fira-code/5.3.0-r1/400.css');
         $firaCodeStylesheet = ob_get_clean();
     }
+    ob_start();
+    Utils::indexTheme('/assets/libs/prism/prism.js');
+    $prismJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/hyphen/hyphen.js');
+    $hyphenJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/photoswipe/photoswipe-bundle.js');
+    $photoswipeJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/photoswipe/photoswipe.css');
+    $photoswipeCssUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/emotes/emote-picker.js');
+    $emotePickerJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/emotes/emote-picker.css');
+    $emotePickerCssUrl = ob_get_clean();
 
     $voidConfig = VOID_Settings_FrontendConfig::build($setting, array(
         'searchBase' => $searchBase,
@@ -112,6 +130,14 @@ if (isset($_POST['void_action'])) {
         'votePath' => $votePath,
         'fontStylesheets' => array(
             'serif' => $serifFontStylesheet
+        ),
+        'lazyAssets' => array(
+            'prismJs' => $prismJsUrl,
+            'hyphenJs' => $hyphenJsUrl,
+            'photoswipeJs' => $photoswipeJsUrl,
+            'photoswipeCss' => $photoswipeCssUrl,
+            'emotePickerJs' => $emotePickerJsUrl,
+            'emotePickerCss' => $emotePickerCssUrl
         ),
         'version' => (string) $GLOBALS['VOIDVersion']
     ));
