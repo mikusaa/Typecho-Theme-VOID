@@ -1,15 +1,16 @@
 /* eslint-disable indent */
-'use strict';
 
 (function () {
   'use strict';
 
   var cacheVersion = '-native-v6';
   var staticAssetsCacheName = 'static-assets' + cacheVersion;
+  var immutableAssetsCacheName = 'immutable-assets-native-v1';
   var emoteStaticCacheName = 'emote-static' + cacheVersion;
   var emoteAnimatedCacheName = 'emote-animated' + cacheVersion;
   var fontAssetsCacheName = 'font-assets-native-v1';
   var staticMaxEntries = 200;
+  var immutableAssetsMaxEntries = 100;
   var emoteStaticMaxEntries = 140;
   var emoteAnimatedMaxEntries = 48;
   var fontAssetsMaxEntries = 160;
@@ -17,7 +18,7 @@
   var sitePath = new URL('./', self.location).pathname;
   var usrPath = sitePath + 'usr/';
   var themeAssetsPath = usrPath + 'themes/VOID/assets/';
-  var hashedThemeAssetPattern = /^[A-Za-z0-9_-]+-[0-9a-f]{10}\.(?:css|js)$/;
+  var hashedThemeAssetPattern = /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+-[0-9a-f]{10}\.(?:css|js)$/;
   var versionedThemeLibraryPattern = /^libs\/[^/]+\/\d+(?:\.\d+)+\//;
   var retiredCacheNames = [
     'dynamic-vendor-toolbox-v1',
@@ -46,8 +47,25 @@
   ];
 
   function isSuccessfulResponse(response) {
-    // An error page must never replace or stand in for a stored success.
-    return response.status >= 200 && response.status < 300;
+    // An error page or partial response must never replace or stand in for a stored success.
+    return response.status >= 200 && response.status < 300 && response.status !== 206;
+  }
+
+  function openCache(cacheName) {
+    return caches.open(cacheName).catch(function () {
+      return null;
+    });
+  }
+
+  function matchCache(cacheName, request) {
+    return openCache(cacheName).then(function (cache) {
+      if (!cache) {
+        return undefined;
+      }
+      return cache.match(request);
+    }).catch(function () {
+      return undefined;
+    });
   }
 
   // Cache.keys() lists entries in insertion order and Cache.put() re-appends a replaced URL,
@@ -67,11 +85,14 @@
     });
   }
 
-  function cacheOperation(cacheName, maximumEntries, request, response) {
+  function cacheOperation(cacheName, maximumEntries, request, response, existingCache) {
     // Clone before respondWith can hand the body to the page.
     var responseForCache = response.clone();
+    var cachePromise = existingCache
+      ? self.Promise.resolve(existingCache)
+      : caches.open(cacheName);
 
-    return caches.open(cacheName).then(function (cache) {
+    return cachePromise.then(function (cache) {
       return cache.put(request, responseForCache).then(function () {
         return trimCache(cache, maximumEntries);
       });
@@ -88,27 +109,34 @@
   }
 
   function cacheFirst(request, cacheName, maximumEntries) {
-    return caches.open(cacheName).then(function (cache) {
-      return cache.match(request);
-    }).then(function (cachedResponse) {
-      if (cachedResponse) {
-        return strategyResult(cachedResponse);
-      }
+    return openCache(cacheName).then(function (cache) {
+      var matchPromise = cache
+        ? cache.match(request).catch(function () {
+          return undefined;
+        })
+        : self.Promise.resolve(undefined);
 
-      return fetch(request.clone()).then(function (networkResponse) {
-        if (!isSuccessfulResponse(networkResponse)) {
-          return strategyResult(networkResponse);
+      return matchPromise.then(function (cachedResponse) {
+        if (cachedResponse) {
+          return strategyResult(cachedResponse);
         }
-        return strategyResult(
-          networkResponse,
-          cacheOperation(cacheName, maximumEntries, request, networkResponse)
-        );
+
+        return fetch(request).then(function (networkResponse) {
+          if (!isSuccessfulResponse(networkResponse)) {
+            return strategyResult(networkResponse);
+          }
+          return strategyResult(
+            networkResponse,
+            cache ? cacheOperation(cacheName, maximumEntries, request, networkResponse, cache)
+              : self.Promise.resolve()
+          );
+        });
       });
     });
   }
 
   function networkFirst(request, cacheName, maximumEntries) {
-    return fetch(request.clone()).then(function (networkResponse) {
+    return fetch(request).then(function (networkResponse) {
       if (isSuccessfulResponse(networkResponse)) {
         return strategyResult(
           networkResponse,
@@ -116,15 +144,11 @@
         );
       }
 
-      return caches.open(cacheName).then(function (cache) {
-        return cache.match(request);
-      }).then(function (cachedResponse) {
+      return matchCache(cacheName, request).then(function (cachedResponse) {
         return strategyResult(cachedResponse || networkResponse);
       });
     }, function (networkError) {
-      return caches.open(cacheName).then(function (cache) {
-        return cache.match(request);
-      }).then(function (cachedResponse) {
+      return matchCache(cacheName, request).then(function (cachedResponse) {
         if (cachedResponse) {
           return strategyResult(cachedResponse);
         }
@@ -152,7 +176,7 @@
     var url;
     var pathname;
 
-    if (request.method !== 'GET') {
+    if (request.method !== 'GET' || (request.headers && request.headers.has('range'))) {
       return null;
     }
 
@@ -177,7 +201,7 @@
       return cacheFirst(request, fontAssetsCacheName, fontAssetsMaxEntries);
     }
     if (isImmutableThemeAsset(pathname)) {
-      return cacheFirst(request, staticAssetsCacheName, staticMaxEntries);
+      return cacheFirst(request, immutableAssetsCacheName, immutableAssetsMaxEntries);
     }
     // Uploads, plugins and unhashed theme files can be replaced in place.
     if (hasPathPrefix(pathname, usrPath)) {

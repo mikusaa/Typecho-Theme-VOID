@@ -15,8 +15,13 @@ class VOID_Content_Transform_Alerts
 
     public static function transform($content)
     {
-        if (!is_string($content) || $content === ''
-            || (strpos($content, '[!') === false && stripos($content, '[notice]') === false)) {
+        if (!is_string($content) || $content === '') {
+            return $content;
+        }
+
+        $hasGitHubAlert = strpos($content, '[!') !== false;
+        $hasLegacyNotice = stripos($content, '[notice') !== false;
+        if (!$hasGitHubAlert && !$hasLegacyNotice) {
             return $content;
         }
 
@@ -66,7 +71,8 @@ class VOID_Content_Transform_Alerts
             }
 
             if (empty($openElements) && !$tagInfo['closing'] && !$tagInfo['selfClosing']
-                && ($tagInfo['name'] === 'blockquote' || $tagInfo['name'] === 'p')) {
+                && (($hasGitHubAlert && $tagInfo['name'] === 'blockquote')
+                    || ($hasLegacyNotice && $tagInfo['name'] === 'p'))) {
                 $closing = VOID_Content_HtmlScanner::findClosingElement(
                     $content,
                     $tagInfo['name'],
@@ -84,11 +90,9 @@ class VOID_Content_Transform_Alerts
                         continue;
                     }
 
-                    if ($tagInfo['name'] === 'blockquote') {
-                        $result .= substr($content, $tagStart, $closing[1] - $tagStart + 1);
-                        $offset = $closing[1] + 1;
-                        continue;
-                    }
+                    $result .= substr($content, $tagStart, $closing[1] - $tagStart + 1);
+                    $offset = $closing[1] + 1;
+                    continue;
                 }
             }
 
@@ -102,11 +106,16 @@ class VOID_Content_Transform_Alerts
 
     private static function transformGitHubAlert($openingTag, $inner)
     {
+        if (strpos($inner, '[!') === false
+            || !empty(VOID_Content_HtmlScanner::parseAttributes($openingTag))) {
+            return null;
+        }
+
         $sections = self::splitGitHubAlertSections($inner);
         if (count($sections) > 1) {
             $rendered = '';
             foreach ($sections as $section) {
-                $alert = self::transformGitHubAlertSingle($openingTag, $section);
+                $alert = self::transformGitHubAlertSingle($section);
                 if (null === $alert) {
                     return null;
                 }
@@ -115,7 +124,7 @@ class VOID_Content_Transform_Alerts
             return $rendered;
         }
 
-        return self::transformGitHubAlertSingle($openingTag, $inner);
+        return self::transformGitHubAlertSingle($inner);
     }
 
     private static function splitGitHubAlertSections($inner)
@@ -187,17 +196,9 @@ class VOID_Content_Transform_Alerts
         return preg_match('/\A\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/', $content) === 1;
     }
 
-    private static function transformGitHubAlertSingle($openingTag, $inner)
+    private static function transformGitHubAlertSingle($inner)
     {
-        $attributes = VOID_Content_HtmlScanner::parseAttributes($openingTag);
-        if (!empty($attributes)) {
-            return null;
-        }
-
-        if (!preg_match('/\A\s*/', $inner, $leading)) {
-            return null;
-        }
-        $paragraphStart = strlen($leading[0]);
+        $paragraphStart = strspn($inner, " \t\n\r\f\v");
         if ($paragraphStart >= strlen($inner)) {
             return null;
         }

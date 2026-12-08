@@ -5,10 +5,14 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
 
 class VOID_Repository_ContentRepository
 {
+    private static $allocationSequence = 0;
+
     public static function getPost($cid)
     {
         $db = \Typecho\Db::get();
-        $post = \Widget\Base\Contents::alloc();
+        $alias = 'void-post-' . $cid . '-' . (++self::$allocationSequence);
+        $post = \Widget\Base\Contents::allocWithAlias($alias);
+        \Widget\Base\Contents::destroy($alias);
         $db->fetchRow(
             $post->select()->where('cid = ?', $cid)->limit(1),
             array($post, 'push')
@@ -19,7 +23,9 @@ class VOID_Repository_ContentRepository
     public static function getComment($coid)
     {
         $db = \Typecho\Db::get();
-        $comment = \Widget\Base\Comments::alloc();
+        $alias = 'void-comment-' . $coid . '-' . (++self::$allocationSequence);
+        $comment = \Widget\Base\Comments::allocWithAlias($alias);
+        \Widget\Base\Comments::destroy($alias);
         $db->fetchRow(
             $comment->select()->where('coid = ?', $coid)->limit(1),
             array($comment, 'push')
@@ -30,7 +36,9 @@ class VOID_Repository_ContentRepository
     public static function getMeta($mid)
     {
         $db = \Typecho\Db::get();
-        $meta = \Widget\Base\Metas::alloc();
+        $alias = 'void-meta-' . $mid . '-' . (++self::$allocationSequence);
+        $meta = \Widget\Base\Metas::allocWithAlias($alias);
+        \Widget\Base\Metas::destroy($alias);
         $db->fetchRow(
             $meta->select()->where('mid = ?', $mid)->limit(1),
             array($meta, 'push')
@@ -49,13 +57,23 @@ class VOID_Repository_ContentRepository
             ->order('table.comments.created', \Typecho\Db::SORT_DESC)
             ->limit($num));
 
-        foreach ($rows as $row) {
-            $comment = self::getComment($row['coid']);
-            $output[] = array(
-                'permalink' => $comment->permalink,
-                'mail' => $row['mail'],
-                'author' => $row['author'],
-            );
+        if (empty($rows)) {
+            return $output;
+        }
+
+        $alias = 'void-recent-comments-' . (++self::$allocationSequence);
+        $comment = \Widget\Base\Comments::allocWithAlias($alias);
+        try {
+            foreach ($rows as $row) {
+                $comment->push($row);
+                $output[] = array(
+                    'permalink' => $comment->permalink,
+                    'mail' => $row['mail'],
+                    'author' => $row['author'],
+                );
+            }
+        } finally {
+            \Widget\Base\Comments::destroy($alias);
         }
 
         return $output;

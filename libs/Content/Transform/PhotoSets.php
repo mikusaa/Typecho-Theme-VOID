@@ -5,13 +5,21 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
 
 class VOID_Content_Transform_PhotoSets
 {
-    private static $containerClass = 'photos';
-
     public static function transform($content, $largePhotoSet)
     {
-        self::$containerClass = $largePhotoSet ? 'photos large' : 'photos';
+        if (!is_string($content) || stripos($content, '[photos') === false) {
+            return $content;
+        }
+
+        $containerClass = $largePhotoSet ? 'photos large' : 'photos';
         $pattern = '/(?:<p>\s*)?\[photos(?=\s|\])[^\]]*\](.*?)\[\/photos\](?:\s*<\/p>)?/is';
-        return preg_replace_callback($pattern, array(__CLASS__, 'render'), $content);
+        return preg_replace_callback(
+            $pattern,
+            static function ($match) use ($containerClass) {
+                return self::render($match, $containerClass);
+            },
+            $content
+        );
     }
 
     /**
@@ -23,46 +31,26 @@ class VOID_Content_Transform_PhotoSets
             return $content;
         }
 
-        $result = '';
-        $offset = 0;
-        $length = strlen($content);
-
-        while ($offset < $length) {
-            $tagStart = strpos($content, '<', $offset);
-            if (false === $tagStart) {
-                $result .= substr($content, $offset);
-                break;
-            }
-
-            $result .= substr($content, $offset, $tagStart - $offset);
-            $tagEnd = VOID_Content_HtmlScanner::findTokenEnd($content, $tagStart);
-            if (null === $tagEnd) {
-                $result .= '<';
-                $offset = $tagStart + 1;
-                continue;
-            }
-
-            $tag = substr($content, $tagStart, $tagEnd - $tagStart + 1);
-            if (self::isContainerTag($tag) && !preg_match('/\/\s*>\z/', $tag)) {
-                $closing = VOID_Content_HtmlScanner::findClosingElement($content, 'div', $tagEnd + 1);
-                if (null !== $closing) {
-                    if (!$removeContents) {
-                        $inner = substr($content, $tagEnd + 1, $closing[0] - $tagEnd - 1);
-                        $result .= self::unwrap($inner, false);
+        return VOID_Content_HtmlScanner::scan(
+            $content,
+            null,
+            static function ($tag, $tagInfo, $source, $tagStart, $tagEnd) use ($removeContents) {
+                if (null !== $tagInfo && !$tagInfo['closing'] && !$tagInfo['selfClosing']
+                    && $tagInfo['name'] === 'div' && self::isContainerTag($tag)) {
+                    $closing = VOID_Content_HtmlScanner::findClosingElement($source, 'div', $tagEnd + 1);
+                    if (null !== $closing) {
+                        $replacement = $removeContents
+                            ? ''
+                            : self::unwrap(substr($source, $tagEnd + 1, $closing[0] - $tagEnd - 1), false);
+                        return array($replacement, $closing[1] + 1);
                     }
-                    $offset = $closing[1] + 1;
-                    continue;
                 }
+                return null;
             }
-
-            $result .= $tag;
-            $offset = $tagEnd + 1;
-        }
-
-        return $result;
+        );
     }
 
-    private static function render($match)
+    private static function render($match, $containerClass)
     {
         $content = preg_replace('/<br\s*\/?>/i', '', $match[1]);
         $content = str_replace(array('<p>', '</p>'), '', $content);
@@ -79,7 +67,7 @@ class VOID_Content_Transform_PhotoSets
             ? ' tabindex="0" role="region" aria-label="横向图片集，共 ' . $count . ' 张"'
             : '';
 
-        return '<div class="' . self::$containerClass
+        return '<div class="' . $containerClass
             . '" data-void-photo-set data-void-photo-count="' . $count
             . '" data-void-photo-layout="' . $layout . '"' . $accessibility . '>'
             . $content . '</div>';
@@ -87,20 +75,12 @@ class VOID_Content_Transform_PhotoSets
 
     private static function isContainerTag($tag)
     {
-        if (!preg_match('/\A<\s*div\b/i', $tag)) {
-            return false;
-        }
-
         $attributes = VOID_Content_HtmlScanner::parseAttributes($tag);
         if (array_key_exists('data-void-photo-set', $attributes)) {
             return true;
         }
 
-        if (!isset($attributes['class']) || !is_string($attributes['class'])) {
-            return false;
-        }
-
-        $classes = preg_split('/\s+/', trim($attributes['class']));
-        return in_array('photos', $classes, true);
+        return isset($attributes['class']) && is_string($attributes['class'])
+            && in_array('photos', preg_split('/\s+/', trim($attributes['class'])), true);
     }
 }

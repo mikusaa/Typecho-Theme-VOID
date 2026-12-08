@@ -18,22 +18,13 @@ class VOID_Settings_Resolver
 
         $theme = self::resolveTheme($options);
         $advanced = self::resolveAdvanced($options);
-        $settings = $theme;
-
-        foreach ($advanced as $key => $value) {
-            // A Typecho theme option is the public source of truth for its key.
-            if (VOID_Settings_Schema::definition($key)
-                && VOID_Settings_Schema::definition($key)['source'] === 'theme') {
-                continue;
-            }
-            $settings[$key] = $value;
-        }
+        $settings = array_merge($theme, $advanced);
 
         if (self::isMobile($context) && array_key_exists('headerModeMobile', $advanced)) {
             $settings['headerMode'] = $advanced['headerModeMobile'];
         }
 
-        $pluginRequirement = isset($GLOBALS['VOIDPluginREQ']) ? $GLOBALS['VOIDPluginREQ'] : '';
+        $pluginRequirement = $GLOBALS['VOIDPluginREQ'] ?? '';
         $settings['VOIDPlugin'] = class_exists('Utils') && $pluginRequirement !== ''
             ? Utils::hasVOIDPlugin($pluginRequirement)
             : false;
@@ -60,10 +51,10 @@ class VOID_Settings_Resolver
 
     private static function resolveAdvanced($options)
     {
-        $definitions = VOID_Settings_Schema::forSource('advanced');
+        $definitions = VOID_Settings_Schema::forSource('advanced', false);
         $settings = array();
         foreach ($definitions as $key => $definition) {
-            if (!$definition['retired'] && $definition['includeInRuntime'] && null !== $definition['default']) {
+            if ($definition['includeInRuntime'] && null !== $definition['default']) {
                 $settings[$key] = self::normalize($definition['default'], $definition);
             }
         }
@@ -76,23 +67,22 @@ class VOID_Settings_Resolver
 
         foreach ($decoded as $key => $value) {
             $definition = VOID_Settings_Schema::definition($key);
-            if (is_array($definition) && $definition['source'] === 'theme') {
-                continue;
-            }
-            if (is_array($definition) && $definition['retired']) {
-                continue;
-            }
-            if (is_array($definition) && $definition['source'] === 'advanced') {
-                if (!$definition['includeInRuntime']) {
+            if (is_array($definition)) {
+                if ($definition['source'] === 'theme' || $definition['retired']) {
                     continue;
                 }
-                $normalized = self::normalize($value, $definition);
-                if ($definition['normalizer'] === 'optionalIntegerEnum' && null === $normalized) {
-                    unset($settings[$key]);
-                } else {
-                    $settings[$key] = $normalized;
+                if ($definition['source'] === 'advanced') {
+                    if (!$definition['includeInRuntime']) {
+                        continue;
+                    }
+                    $normalized = self::normalize($value, $definition);
+                    if ($definition['normalizer'] === 'optionalIntegerEnum' && null === $normalized) {
+                        unset($settings[$key]);
+                    } else {
+                        $settings[$key] = $normalized;
+                    }
+                    continue;
                 }
-                continue;
             }
 
             // Advanced settings are intentionally extensible for custom templates.
@@ -112,43 +102,26 @@ class VOID_Settings_Resolver
 
     public static function normalize($value, $definition)
     {
-        $normalizer = isset($definition['normalizer']) ? $definition['normalizer'] : 'string';
-        $fallback = array_key_exists('default', $definition) ? $definition['default'] : null;
-        if (array_key_exists('compatibilityFallback', $definition)
-            && null !== $definition['compatibilityFallback']
-            && !is_string($definition['compatibilityFallback'])) {
+        $normalizer = $definition['normalizer'] ?? 'string';
+        $fallback = $definition['default'] ?? null;
+        if (isset($definition['compatibilityFallback']) && !is_string($definition['compatibilityFallback'])) {
             $fallback = $definition['compatibilityFallback'];
         }
 
-        switch ($normalizer) {
-            case 'boolean':
-                return self::normalizeBoolean($value, $fallback);
-            case 'colorScheme':
-                return self::normalizeColorScheme($value);
-            case 'integerEnum':
-                return self::normalizeIntegerEnum($value, $definition['allowedValues'], $fallback);
-            case 'optionalIntegerEnum':
-                return self::normalizeIntegerEnum($value, $definition['allowedValues'], null);
-            case 'height':
-                return self::normalizeHeight($value, $fallback);
-            case 'brandFont':
-                return self::normalizeBrandFont($value, $fallback);
-            case 'link':
-                return self::normalizeLinks($value);
-            case 'nav':
-                return self::normalizeNav($value);
-            case 'commentFoldThreshold':
-                return self::normalizeCommentFoldThreshold($value, $fallback);
-            case 'nullableString':
-                return null === $value ? null : self::normalizeString($value, null);
-            case 'discard':
-                return null;
-            case 'raw':
-                return self::normalizeString($value, $fallback);
-            case 'string':
-            default:
-                return self::normalizeString($value, $fallback);
-        }
+        return match ($normalizer) {
+            'boolean' => self::normalizeBoolean($value, $fallback),
+            'colorScheme' => self::normalizeColorScheme($value),
+            'integerEnum' => self::normalizeIntegerEnum($value, $definition['allowedValues'], $fallback),
+            'optionalIntegerEnum' => self::normalizeIntegerEnum($value, $definition['allowedValues'], null),
+            'height' => self::normalizeHeight($value, $fallback),
+            'brandFont' => self::normalizeBrandFont($value, $fallback),
+            'link' => self::normalizeLinks($value),
+            'nav' => self::normalizeNav($value),
+            'commentFoldThreshold' => self::normalizeCommentFoldThreshold($value, $fallback),
+            'nullableString' => null === $value ? null : self::normalizeString($value, null),
+            'discard' => null,
+            default => self::normalizeString($value, $fallback)
+        };
     }
 
     public static function normalizeColorScheme($value)
@@ -229,19 +202,16 @@ class VOID_Settings_Resolver
             return $defaults;
         }
 
-        $src = array_key_exists('src', $value) ? $value['src'] : $defaults['src'];
-        $style = array_key_exists('style', $value) ? $value['style'] : $defaults['style'];
-        $weight = array_key_exists('weight', $value) ? $value['weight'] : $defaults['weight'];
-        $src = self::normalizeString($src, $defaults['src']);
+        $src = self::normalizeString($value['src'] ?? null, $defaults['src']);
         if ($src !== '' && class_exists('Utils')) {
             $safeSrc = Utils::getSafeHttpUrl($src);
             $src = null === $safeSrc || preg_match('/["<>]/', $safeSrc) ? '' : $safeSrc;
         }
-        $style = self::normalizeString($style, $defaults['style']);
+        $style = self::normalizeString($value['style'] ?? null, $defaults['style']);
         if (!in_array(strtolower($style), array('normal', 'italic', 'oblique'), true)) {
             $style = $defaults['style'];
         }
-        $weight = self::normalizeString($weight, $defaults['weight']);
+        $weight = self::normalizeString($value['weight'] ?? null, $defaults['weight']);
         if (!preg_match('/^(?:normal|bold|bolder|lighter|[1-9][0-9]{2})$/D', $weight)) {
             $weight = $defaults['weight'];
         }
@@ -255,12 +225,57 @@ class VOID_Settings_Resolver
 
     private static function normalizeLinks($value)
     {
-        return is_array($value) ? $value : array();
+        if (!is_array($value)) {
+            return array();
+        }
+
+        $normalized = array();
+        foreach ($value as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $normalized[] = array(
+                'name' => self::normalizeString($entry['name'] ?? null, ''),
+                'icon' => self::normalizeString($entry['icon'] ?? null, ''),
+                'href' => self::normalizeString($entry['href'] ?? null, ''),
+                'target' => self::normalizeString($entry['target'] ?? null, '_blank')
+            );
+        }
+
+        return $normalized;
     }
 
     private static function normalizeNav($value)
     {
-        return is_array($value) ? $value : array();
+        if (!is_array($value)) {
+            return array();
+        }
+
+        $normalized = array();
+        foreach ($value as $group) {
+            if (!is_array($group)) {
+                continue;
+            }
+
+            $items = array();
+            foreach (is_array($group['items'] ?? null) ? $group['items'] : array() as $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $items[] = array(
+                    'link' => self::normalizeString($item['link'] ?? null, ''),
+                    'title' => self::normalizeString($item['title'] ?? null, ''),
+                    'target' => self::normalizeString($item['target'] ?? null, '_blank')
+                );
+            }
+
+            $normalized[] = array(
+                'name' => self::normalizeString($group['name'] ?? null, ''),
+                'items' => $items
+            );
+        }
+
+        return $normalized;
     }
 
     private static function normalizeCommentFoldThreshold($value, $fallback)

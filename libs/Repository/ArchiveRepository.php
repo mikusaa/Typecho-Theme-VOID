@@ -5,49 +5,99 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
 
 class VOID_Repository_ArchiveRepository
 {
+    private static $archiveAllocationSequence = 0;
+
     public static function getPrevious($archive)
     {
         $db = \Typecho\Db::get();
-        $content = $db->fetchRow($db->select()->from('table.contents')
-            ->where('table.contents.created < ?', $archive->created)
-            ->where('table.contents.status = ?', 'publish')
-            ->where('table.contents.type = ?', $archive->type)
-            ->where('table.contents.password IS NULL')
-            ->order('table.contents.created', \Typecho\Db::SORT_DESC)
-            ->limit(1));
+        $alias = 'void-prev-' . (++self::$archiveAllocationSequence);
+        $post = \Widget\Base\Contents::allocWithAlias($alias);
+        try {
+            $row = $db->fetchRow(
+                $post->select()
+                    ->where(
+                        '(table.contents.created < ? OR (table.contents.created = ? AND table.contents.cid < ?))',
+                        $archive->created,
+                        $archive->created,
+                        $archive->cid
+                    )
+                    ->where('table.contents.status = ?', 'publish')
+                    ->where('table.contents.type = ?', $archive->type)
+                    ->where('table.contents.password IS NULL')
+                    ->order('table.contents.created', \Typecho\Db::SORT_DESC)
+                    ->order('table.contents.cid', \Typecho\Db::SORT_DESC)
+                    ->limit(1),
+                array($post, 'push')
+            );
+        } finally {
+            \Widget\Base\Contents::destroy($alias);
+        }
 
-        return $content
-            ? VOID_Repository_ContentRepository::getPost($content['cid'])
-            : null;
+        return $row ? $post : null;
     }
 
     public static function getNext($archive)
     {
         $db = \Typecho\Db::get();
         $currentTime = \Typecho\Date::time();
+        $alias = 'void-next-' . (++self::$archiveAllocationSequence);
+        $post = \Widget\Base\Contents::allocWithAlias($alias);
+        try {
+            $row = $db->fetchRow(
+                $post->select()
+                    ->where(
+                        '(table.contents.created > ? OR (table.contents.created = ? AND table.contents.cid > ?))',
+                        $archive->created,
+                        $archive->created,
+                        $archive->cid
+                    )
+                    ->where('table.contents.created < ?', $currentTime)
+                    ->where('table.contents.status = ?', 'publish')
+                    ->where('table.contents.type = ?', $archive->type)
+                    ->where('table.contents.password IS NULL')
+                    ->order('table.contents.created', \Typecho\Db::SORT_ASC)
+                    ->order('table.contents.cid', \Typecho\Db::SORT_ASC)
+                    ->limit(1),
+                array($post, 'push')
+            );
+        } finally {
+            \Widget\Base\Contents::destroy($alias);
+        }
 
-        $content = $db->fetchRow($db->select()->from('table.contents')
-            ->where(
-                'table.contents.created > ? AND table.contents.created < ?',
-                $archive->created,
-                $currentTime
-            )
-            ->where('table.contents.status = ?', 'publish')
-            ->where('table.contents.type = ?', $archive->type)
-            ->where('table.contents.password IS NULL')
-            ->order('table.contents.created', \Typecho\Db::SORT_ASC)
-            ->limit(1));
-
-        return $content
-            ? VOID_Repository_ContentRepository::getPost($content['cid'])
-            : null;
+        return $row ? $post : null;
     }
 
     public static function getArchives($widget, $excerpt, $settings)
     {
         $db = \Typecho\Db::get();
         $currentTime = (int) Helper::options()->time;
-        $rows = $db->fetchAll($db->select()
+        $hasVOIDPlugin = !empty($settings['VOIDPlugin']);
+        $columns = array(
+            'table.contents.cid',
+            'table.contents.title',
+            'table.contents.slug',
+            'table.contents.created',
+            'table.contents.modified',
+            'table.contents.order',
+            'table.contents.authorId',
+            'table.contents.template',
+            'table.contents.type',
+            'table.contents.status',
+            'table.contents.password',
+            'table.contents.commentsNum',
+            'table.contents.allowComment',
+            'table.contents.allowPing',
+            'table.contents.allowFeed',
+            'table.contents.parent'
+        );
+        if ($excerpt) {
+            $columns[] = 'table.contents.text';
+        }
+        if ($hasVOIDPlugin) {
+            $columns[] = 'table.contents.wordCount';
+        }
+
+        $rows = $db->fetchAll($db->select(...$columns)
             ->from('table.contents')
             ->order('table.contents.created', \Typecho\Db::SORT_DESC)
             ->order('table.contents.cid', \Typecho\Db::SORT_DESC)
@@ -59,7 +109,6 @@ class VOID_Repository_ArchiveRepository
             return array();
         }
 
-        $hasVOIDPlugin = !empty($settings['VOIDPlugin']);
         $categoriesByPostId = array();
         $postIds = array();
         foreach ($rows as $row) {
@@ -110,15 +159,20 @@ class VOID_Repository_ArchiveRepository
         }
 
         $archives = array();
+        $postAlias = 'void-archives-' . (++self::$archiveAllocationSequence);
+        $post = \Widget\Base\Contents::allocWithAlias($postAlias);
+        \Widget\Base\Contents::destroy($postAlias);
         foreach ($rows as $row) {
             $cid = (int) $row['cid'];
             $created = (int) $row['created'];
             $categories = isset($categoriesByPostId[$cid])
                 ? $categoriesByPostId[$cid] : array();
 
-            $post = \Widget\Base\Contents::alloc();
             // 由 Typecho 1.3 的 #categories 缓存接收批量查询结果，避免每篇文章再查分类。
             $row['#categories'] = $categories;
+            if (!$excerpt && !array_key_exists('text', $row)) {
+                $row['text'] = '';
+            }
             $row = $post->push($row);
             $date = new \Typecho\Date($created);
             $item = array(

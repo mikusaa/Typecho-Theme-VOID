@@ -8,55 +8,79 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
  */
 class VOID_Content_HtmlScanner
 {
+    private const ASCII_WHITESPACE = " \t\n\r\f\x0b";
+
+    private const VOID_TAGS = array(
+        'area' => true,
+        'base' => true,
+        'br' => true,
+        'col' => true,
+        'embed' => true,
+        'hr' => true,
+        'img' => true,
+        'input' => true,
+        'link' => true,
+        'meta' => true,
+        'param' => true,
+        'source' => true,
+        'track' => true,
+        'wbr' => true
+    );
+
+    private const RAW_TEXT_TAGS = array(
+        'script' => true,
+        'style' => true,
+        'textarea' => true,
+        'title' => true
+    );
+
     /**
      * Find the end of a tag-like token without treating quoted > as a boundary.
      */
     public static function findTokenEnd($content, $offset)
     {
         $length = strlen($content);
-        $prefix = substr($content, $offset, 9);
-
-        if (substr($prefix, 0, 4) === '<!--') {
-            $end = strpos($content, '-->', $offset + 4);
-            return false === $end ? $length - 1 : $end + 2;
-        }
-        if (substr($prefix, 0, 9) === '<![CDATA[') {
-            $end = strpos($content, ']]>', $offset + 9);
-            return false === $end ? $length - 1 : $end + 2;
-        }
-
         $next = $offset + 1 < $length ? $content[$offset + 1] : '';
+
         if ($next === '/') {
-            $nameOffset = $offset + 2;
-            while ($nameOffset < $length && ctype_space($content[$nameOffset])) {
-                $nameOffset++;
-            }
+            $nameOffset = $offset + 2 + strspn($content, self::ASCII_WHITESPACE, $offset + 2);
             if ($nameOffset >= $length || !ctype_alpha($content[$nameOffset])) {
                 return null;
             }
-        } elseif ($next !== '!' && $next !== '?' && !ctype_alpha($next)) {
+        } elseif ($next === '!') {
+            if ($offset + 4 <= $length && substr_compare($content, '<!--', $offset, 4) === 0) {
+                $end = strpos($content, '-->', $offset + 4);
+                return false === $end ? $length - 1 : $end + 2;
+            }
+            if ($offset + 9 <= $length && substr_compare($content, '<![CDATA[', $offset, 9) === 0) {
+                $end = strpos($content, ']]>', $offset + 9);
+                return false === $end ? $length - 1 : $end + 2;
+            }
+        } elseif ($next === '?') {
+            $end = strpos($content, '?>', $offset + 2);
+            return false === $end ? $length - 1 : $end + 1;
+        } elseif (!ctype_alpha($next)) {
             return null;
         }
 
-        if ($next === '?') {
-            $end = strpos($content, '?>', $offset + 2);
-            return false === $end ? $length - 1 : $end + 1;
-        }
-
-        $quote = null;
-        for ($index = $offset + 1; $index < $length; $index++) {
-            $character = $content[$index];
-            if (null !== $quote) {
-                if ($character === $quote) {
-                    $quote = null;
-                }
-                continue;
+        $index = $offset + 1;
+        while ($index < $length) {
+            $index += strcspn($content, '>"\'', $index);
+            if ($index >= $length) {
+                return $length - 1;
             }
-            if ($character === '"' || $character === "'") {
-                $quote = $character;
-            } elseif ($character === '>') {
+
+            $character = $content[$index];
+            if ($character === '>') {
                 return $index;
             }
+
+            $closeQuote = strpos($content, $character, $index + 1);
+            if (false === $closeQuote) {
+                return $length - 1;
+            }
+
+            $index = $closeQuote + 1;
         }
 
         return $length - 1;
@@ -72,14 +96,12 @@ class VOID_Content_HtmlScanner
         }
 
         $name = strtolower($matches[2]);
-        $voidTags = array('area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-            'link', 'meta', 'param', 'source', 'track', 'wbr');
 
         return array(
             'name' => $name,
             'closing' => $matches[1] === '/',
-            'selfClosing' => preg_match('/\/\s*>\z/', $tag) === 1
-                || in_array($name, $voidTags, true)
+            'selfClosing' => isset(self::VOID_TAGS[$name])
+                || preg_match('/\/\s*>\z/', $tag) === 1
         );
     }
 
@@ -166,7 +188,84 @@ class VOID_Content_HtmlScanner
 
     public static function isRawTextTag($name)
     {
-        return in_array($name, array('script', 'style', 'textarea', 'title'), true);
+        return isset(self::RAW_TEXT_TAGS[$name]);
+    }
+
+    /**
+     * Scan HTML tokens once while skipping raw-text bodies and optionally tracking protected tags.
+     */
+    public static function scan(
+        $content,
+        $onText = null,
+        $onTag = null,
+        $trackProtected = false,
+        $transformRawOpening = null
+    ) {
+        if (strpos($content, '<') === false) {
+            return null !== $onText ? $onText($content, false) : $content;
+        }
+
+        $result = '';
+        $offset = 0;
+        $length = strlen($content);
+        $protectedTags = array();
+
+        while ($offset < $length) {
+            $tagStart = strpos($content, '<', $offset);
+            if (false === $tagStart) {
+                $tail = substr($content, $offset);
+                $result .= null !== $onText ? $onText($tail, !empty($protectedTags)) : $tail;
+                break;
+            }
+
+            if ($tagStart > $offset) {
+                $text = substr($content, $offset, $tagStart - $offset);
+                $result .= null !== $onText ? $onText($text, !empty($protectedTags)) : $text;
+            }
+
+            $tagEnd = self::findTokenEnd($content, $tagStart);
+            if (null === $tagEnd) {
+                $result .= '<';
+                $offset = $tagStart + 1;
+                continue;
+            }
+
+            $tag = substr($content, $tagStart, $tagEnd - $tagStart + 1);
+            $tagInfo = self::parseTag($tag);
+            if (null !== $tagInfo && !$tagInfo['closing'] && !$tagInfo['selfClosing']
+                && self::isRawTextTag($tagInfo['name'])) {
+                $closing = self::findClosingElement($content, $tagInfo['name'], $tagEnd + 1);
+                if (null === $closing) {
+                    $result .= substr($content, $tagStart);
+                    break;
+                }
+
+                $result .= null !== $transformRawOpening
+                    ? $transformRawOpening($tag) . substr($content, $tagEnd + 1, $closing[1] - $tagEnd)
+                    : substr($content, $tagStart, $closing[1] - $tagStart + 1);
+                $offset = $closing[1] + 1;
+                continue;
+            }
+
+            if (null !== $onTag) {
+                $handled = $onTag($tag, $tagInfo, $content, $tagStart, $tagEnd, !empty($protectedTags));
+                if (is_array($handled)) {
+                    $result .= $handled[0];
+                    $offset = $handled[1];
+                    continue;
+                }
+                $result .= null !== $handled ? $handled : $tag;
+            } else {
+                $result .= $tag;
+            }
+
+            if ($trackProtected) {
+                self::updateProtectedTags($tag, $protectedTags);
+            }
+            $offset = $tagEnd + 1;
+        }
+
+        return $result;
     }
 
     /**
@@ -174,68 +273,26 @@ class VOID_Content_HtmlScanner
      */
     public static function parseAttributes($tag)
     {
-        $attributes = array();
         if (!preg_match('/\A<\s*[a-z][a-z0-9:_-]*/i', $tag, $tagMatch)) {
-            return $attributes;
+            return array();
         }
 
-        $offset = strlen($tagMatch[0]);
-        $length = strlen($tag);
-        while ($offset < $length) {
-            while ($offset < $length && ctype_space($tag[$offset])) {
-                $offset++;
-            }
-            if ($offset >= $length || $tag[$offset] === '>'
-                || ($tag[$offset] === '/' && $offset + 1 < $length && $tag[$offset + 1] === '>')) {
-                break;
-            }
-
-            $nameStart = $offset;
-            while ($offset < $length
-                && !ctype_space($tag[$offset])
-                && strpos('=/>', $tag[$offset]) === false) {
-                $offset++;
-            }
-            if ($offset === $nameStart) {
-                $offset++;
-                continue;
-            }
-
-            $name = strtolower(substr($tag, $nameStart, $offset - $nameStart));
-            while ($offset < $length && ctype_space($tag[$offset])) {
-                $offset++;
-            }
-
-            $value = null;
-            if ($offset < $length && $tag[$offset] === '=') {
-                $offset++;
-                while ($offset < $length && ctype_space($tag[$offset])) {
-                    $offset++;
+        $attributes = array();
+        if (preg_match_all(
+            '~>|/(?=>)|([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)(?:"|\z)|\'([^\']*)(?:\'|\z)|([^\s>]*)))?~s',
+            $tag,
+            $matches,
+            PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL,
+            strlen($tagMatch[0])
+        )) {
+            foreach ($matches as $match) {
+                if (null === $match[1]) {
+                    break;
                 }
-
-                if ($offset < $length && ($tag[$offset] === '"' || $tag[$offset] === "'")) {
-                    $quote = $tag[$offset++];
-                    $valueStart = $offset;
-                    while ($offset < $length && $tag[$offset] !== $quote) {
-                        $offset++;
-                    }
-                    $value = substr($tag, $valueStart, $offset - $valueStart);
-                    if ($offset < $length) {
-                        $offset++;
-                    }
-                } else {
-                    $valueStart = $offset;
-                    while ($offset < $length
-                        && !ctype_space($tag[$offset])
-                        && $tag[$offset] !== '>') {
-                        $offset++;
-                    }
-                    $value = substr($tag, $valueStart, $offset - $valueStart);
+                $name = strtolower($match[1]);
+                if (!array_key_exists($name, $attributes)) {
+                    $attributes[$name] = $match[2] ?? $match[3] ?? $match[4];
                 }
-            }
-
-            if (!array_key_exists($name, $attributes)) {
-                $attributes[$name] = $value;
             }
         }
 

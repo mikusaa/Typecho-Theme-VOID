@@ -5,7 +5,24 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
 
 class VOID_Content_Transform_Emotes
 {
+    private const PACKAGES = array(
+        array('id' => 'aru', 'marker' => ':@(', 'pattern' => '/:\@\(\s*([^()\r\n]{1,240}?)\s*\)/'),
+        array('id' => 'quyin', 'marker' => ':&(', 'pattern' => '/:\&\(\s*([^()\r\n]{1,240}?)\s*\)/'),
+        array('id' => 'bilibili', 'marker' => ':$(', 'pattern' => '/:\$\(\s*([^()\r\n]{1,240}?)\s*\)/'),
+        array('id' => 'mihoyo', 'marker' => ':!(', 'pattern' => '/:\!\(\s*([^()\r\n]{1,240}?)\s*\)/'),
+        array('id' => 'bangumi', 'marker' => ':bgm(', 'pattern' => '/:bgm\(([0-9]{3})\)/')
+    );
+
+    private const MANIFEST_TOKEN_PATTERNS = array(
+        'aru' => '/\A:\@\(([^()\r\n]{1,240})\)\z/',
+        'quyin' => '/\A:\&\(([^()\r\n]{1,240})\)\z/',
+        'bilibili' => '/\A:\$\(([^()\r\n]{1,240})\)\z/',
+        'mihoyo' => '/\A:\!\(([^()\r\n]{1,240})\)\z/',
+        'bangumi' => '/\A:bgm\(([0-9]{3})\)\z/'
+    );
+
     private static $manifestCache = array();
+    private static $renderedCache = array();
 
     public static function transform($content)
     {
@@ -13,79 +30,72 @@ class VOID_Content_Transform_Emotes
             return $content;
         }
 
-        if (strpos($content, '<') === false) {
-            return self::replaceInText($content);
+        $activePackages = array();
+        foreach (self::PACKAGES as $package) {
+            if (strpos($content, $package['marker']) !== false) {
+                $activePackages[] = $package;
+            }
+        }
+        if (empty($activePackages)) {
+            return $content;
         }
 
-        $result = '';
-        $offset = 0;
-        $length = strlen($content);
-        $protectedTags = array();
-
-        while ($offset < $length) {
-            $tagStart = strpos($content, '<', $offset);
-            if (false === $tagStart) {
-                $tail = substr($content, $offset);
-                $result .= empty($protectedTags) ? self::replaceInText($tail) : $tail;
-                break;
-            }
-
-            $text = substr($content, $offset, $tagStart - $offset);
-            $result .= empty($protectedTags) ? self::replaceInText($text) : $text;
-
-            $tagEnd = VOID_Content_HtmlScanner::findTokenEnd($content, $tagStart);
-            if (null === $tagEnd) {
-                $result .= '<';
-                $offset = $tagStart + 1;
-                continue;
-            }
-
-            $tag = substr($content, $tagStart, $tagEnd - $tagStart + 1);
-            $result .= $tag;
-            VOID_Content_HtmlScanner::updateProtectedTags($tag, $protectedTags);
-            $offset = $tagEnd + 1;
+        $emoteBaseUrl = self::getEmoteBaseUrl();
+        if (null === $emoteBaseUrl) {
+            return $content;
         }
 
-        return $result;
+        return VOID_Content_HtmlScanner::scan(
+            $content,
+            static fn ($text, $protected) => $protected
+                ? $text
+                : self::replaceInText($text, $activePackages, $emoteBaseUrl),
+            null,
+            true
+        );
     }
 
-    private static function replaceInText($content)
+    private static function replaceInText($content, $activePackages, $emoteBaseUrl)
     {
         if ($content === '') {
             return $content;
         }
 
-        $packages = array(
-            array('id' => 'aru', 'marker' => ':@(', 'pattern' => '/:\@\(\s*([^()\r\n]{1,240}?)\s*\)/'),
-            array('id' => 'quyin', 'marker' => ':&(', 'pattern' => '/:\&\(\s*([^()\r\n]{1,240}?)\s*\)/'),
-            array('id' => 'bilibili', 'marker' => ':$(', 'pattern' => '/:\$\(\s*([^()\r\n]{1,240}?)\s*\)/'),
-            array('id' => 'mihoyo', 'marker' => ':!(', 'pattern' => '/:\!\(\s*([^()\r\n]{1,240}?)\s*\)/'),
-            array('id' => 'bangumi', 'marker' => ':bgm(', 'pattern' => '/:bgm\(([0-9]{3})\)/')
-        );
-
-        foreach ($packages as $package) {
+        foreach ($activePackages as $package) {
             if (strpos($content, $package['marker']) !== false) {
-                $content = self::replaceManifestItems($content, $package['id'], $package['pattern']);
+                $content = self::replaceManifestItems(
+                    $content,
+                    $package['id'],
+                    $package['pattern'],
+                    $emoteBaseUrl
+                );
             }
         }
 
         return $content;
     }
 
-    private static function replaceManifestItems($content, $packageId, $pattern)
+    private static function replaceManifestItems($content, $packageId, $pattern, $emoteBaseUrl)
     {
         $items = self::getManifestItems($packageId);
         if (empty($items)) {
             return $content;
         }
 
-        return preg_replace_callback($pattern, function ($matches) use ($items, $packageId) {
+        return preg_replace_callback($pattern, function ($matches) use ($items, $packageId, $emoteBaseUrl) {
             $tokenKey = trim($matches[1]);
             if (!array_key_exists($tokenKey, $items)) {
                 return $matches[0];
             }
 
-            $html = self::renderManifestItem($packageId, $items[$tokenKey]);
+            if (isset(self::$renderedCache[$emoteBaseUrl][$packageId])
+                && array_key_exists($tokenKey, self::$renderedCache[$emoteBaseUrl][$packageId])) {
+                $html = self::$renderedCache[$emoteBaseUrl][$packageId][$tokenKey];
+            } else {
+                $html = self::renderManifestItem($packageId, $items[$tokenKey], $emoteBaseUrl);
+                self::$renderedCache[$emoteBaseUrl][$packageId][$tokenKey] = $html;
+            }
+
             return null === $html ? $matches[0] : $html;
         }, $content);
     }
@@ -127,9 +137,7 @@ class VOID_Content_Transform_Emotes
                 continue;
             }
 
-            $token = isset($item['token'])
-                ? $item['token']
-                : (isset($item['shortcode']) ? $item['shortcode'] : null);
+            $token = $item['token'] ?? $item['shortcode'] ?? null;
             $tokenKey = self::getManifestTokenKey($packageId, $token);
             if (null === $tokenKey) {
                 continue;
@@ -154,15 +162,8 @@ class VOID_Content_Transform_Emotes
             return null;
         }
 
-        $patterns = array(
-            'aru' => '/\A:\@\(([^()\r\n]{1,240})\)\z/',
-            'quyin' => '/\A:\&\(([^()\r\n]{1,240})\)\z/',
-            'bilibili' => '/\A:\$\(([^()\r\n]{1,240})\)\z/',
-            'mihoyo' => '/\A:\!\(([^()\r\n]{1,240})\)\z/',
-            'bangumi' => '/\A:bgm\(([0-9]{3})\)\z/'
-        );
-
-        if (!isset($patterns[$packageId]) || !preg_match($patterns[$packageId], $token, $matches)) {
+        if (!isset(self::MANIFEST_TOKEN_PATTERNS[$packageId])
+            || !preg_match(self::MANIFEST_TOKEN_PATTERNS[$packageId], $token, $matches)) {
             return null;
         }
 
@@ -170,7 +171,25 @@ class VOID_Content_Transform_Emotes
         return $tokenKey === '' ? null : $tokenKey;
     }
 
-    private static function getAssetUrl($relativePath)
+    private static function getEmoteBaseUrl()
+    {
+        ob_start();
+        try {
+            Utils::indexTheme('/assets/libs/emotes/');
+            $url = ob_get_clean();
+        } catch (Throwable $throwable) {
+            ob_end_clean();
+            throw $throwable;
+        }
+
+        if (!is_string($url) || $url === '') {
+            return null;
+        }
+
+        return rtrim($url, '/') . '/';
+    }
+
+    private static function getAssetUrl($relativePath, $emoteBaseUrl)
     {
         if (!is_string($relativePath) || $relativePath === '' || strpos($relativePath, '\\') !== false) {
             return null;
@@ -191,10 +210,7 @@ class VOID_Content_Transform_Emotes
             }
         }
 
-        ob_start();
-        Utils::indexTheme($assetPath);
-        $url = ob_get_clean();
-        return is_string($url) && $url !== '' ? $url : null;
+        return $emoteBaseUrl . $relativePath;
     }
 
     private static function getDimension($value)
@@ -210,20 +226,18 @@ class VOID_Content_Transform_Emotes
         return $dimension > 0 && $dimension <= 10000 ? $dimension : null;
     }
 
-    private static function renderManifestItem($packageId, $item)
+    private static function renderManifestItem($packageId, $item, $emoteBaseUrl)
     {
         if (!isset($item['label']) || !is_string($item['label']) || trim($item['label']) === '') {
             return null;
         }
 
         $label = trim($item['label']);
-        $width = isset($item['width']) ? self::getDimension($item['width']) : null;
-        $height = isset($item['height']) ? self::getDimension($item['height']) : null;
+        $width = self::getDimension($item['width'] ?? null);
+        $height = self::getDimension($item['height'] ?? null);
 
         if ($packageId === 'bangumi') {
-            $posterPath = isset($item['poster'])
-                ? $item['poster']
-                : (isset($item['preview']) ? $item['preview'] : null);
+            $posterPath = $item['poster'] ?? $item['preview'] ?? null;
             if (isset($item['animated']) && is_string($item['animated'])) {
                 $animatedPath = $item['animated'];
             } elseif ((!isset($item['animated']) || $item['animated'] === true) && isset($item['src'])) {
@@ -233,10 +247,12 @@ class VOID_Content_Transform_Emotes
             }
 
             $posterUrl = self::getAssetUrl(
-                is_string($posterPath) ? $packageId . '/' . $posterPath : null
+                is_string($posterPath) ? $packageId . '/' . $posterPath : null,
+                $emoteBaseUrl
             );
             $animatedUrl = self::getAssetUrl(
-                is_string($animatedPath) ? $packageId . '/' . $animatedPath : null
+                is_string($animatedPath) ? $packageId . '/' . $animatedPath : null,
+                $emoteBaseUrl
             );
             if (null === $posterUrl || null === $animatedUrl || null === $width || null === $height) {
                 return null;
@@ -250,10 +266,11 @@ class VOID_Content_Transform_Emotes
                 . ' alt="' . self::escapeHtml('Bangumi 娘：' . $label) . '">';
         }
 
-        $srcPath = isset($item['src'])
-            ? $item['src']
-            : (isset($item['poster']) ? $item['poster'] : null);
-        $srcUrl = self::getAssetUrl(is_string($srcPath) ? $packageId . '/' . $srcPath : null);
+        $srcPath = $item['src'] ?? $item['poster'] ?? null;
+        $srcUrl = self::getAssetUrl(
+            is_string($srcPath) ? $packageId . '/' . $srcPath : null,
+            $emoteBaseUrl
+        );
         if (null === $srcUrl) {
             return null;
         }
