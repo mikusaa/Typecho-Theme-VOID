@@ -2,7 +2,7 @@
 @use "./yue";
 
 .banner-source {
-    padding-top: 1rem;
+    padding: 1rem 0 0;
     .banner-source__inner {
         display: flex;
         justify-content: flex-end;
@@ -14,33 +14,14 @@
         text-align: right;
         font-size: 0.95rem;
         line-height: 1.75;
-        color: rgba(0, 0, 0, 0.42);
-        .theme-dark & {
-            color: $td-textColor-dark;
-        }
+        color: rgba(255, 255, 255, 0.72);
         a {
-            color: inherit;
-            border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+            color: #fff;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.24);
             transition: $animationTime $animationTimingFunc color,
                         $animationTime $animationTimingFunc border-color;
-            .theme-dark & {
-                border-color: rgba(255, 255, 255, 0.16);
-            }
             &:hover {
-                color: $textColor;
-                .theme-dark & {
-                    color: $td-textColor;
-                }
-            }
-        }
-    }
-    &--dark {
-        padding: 0 0 1rem;
-        .banner-source__text {
-            color: rgba(255, 255, 255, 0.72);
-            a {
-                color: #fff;
-                border-color: rgba(255, 255, 255, 0.24);
+                color: $td-textColor;
             }
         }
     }
@@ -50,9 +31,6 @@
             max-width: 100%;
             font-size: 0.875rem;
             line-height: 1.7;
-        }
-        &--dark {
-            padding-bottom: 0.75rem;
         }
     }
 }
@@ -1051,7 +1029,6 @@ article {
 @media screen and (min-width: 1199.5px) {
     div.contents-wrap,
     main>.lazy-wrap,
-    .banner-source,
     // Keep layout shift on the outer wrapper so float-up animation can live on #comments.
     .comments-container,
     body>footer {
@@ -1063,7 +1040,6 @@ article {
     .sidebar-show{
         div.contents-wrap,
         main>.lazy-wrap,
-        .banner-source,
         .comments-container,
         >footer{
             transform: translateX(-135px);

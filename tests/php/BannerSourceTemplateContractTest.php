@@ -65,7 +65,31 @@ class BannerSourceTemplateUser
     }
 }
 
-class BannerSourceTemplateWidget
+class BannerSourceTemplateOptions
+{
+    public function title()
+    {
+        echo 'VOID 测试站点';
+    }
+}
+
+class Helper
+{
+    public static function options()
+    {
+        return new BannerSourceTemplateOptions();
+    }
+}
+
+class BannerSourceTemplateArchiveBase
+{
+}
+
+if (!class_exists('Widget\\Archive', false)) {
+    class_alias('BannerSourceTemplateArchiveBase', 'Widget\\Archive');
+}
+
+class BannerSourceTemplateWidget extends \Widget\Archive
 {
     public $author;
     public $created = 1767225600;
@@ -96,6 +120,11 @@ class BannerSourceTemplateWidget
         echo '题图来源测试';
     }
 
+    public function archiveTitle($formats = array(), $before = '', $after = '')
+    {
+        echo $before . '题图来源测试' . $after;
+    }
+
     public function author()
     {
         echo '测试作者';
@@ -104,6 +133,18 @@ class BannerSourceTemplateWidget
     public function commentsNum()
     {
         echo '3';
+    }
+
+    public function content()
+    {
+        echo '<p>封面文章正文</p>';
+    }
+
+    public function need($file)
+    {
+        if ($file === 'includes/banner-source.php') {
+            include dirname(__DIR__, 2) . '/' . $file;
+        }
     }
 
     public function render($file)
@@ -189,13 +230,37 @@ bannerSourceTemplateAssertNotContains('href="javascript:', $unsafeLinkHtml, '不
 
 $mainTemplate = file_get_contents(dirname(__DIR__, 2) . '/includes/main.php');
 $galleryTemplate = file_get_contents(dirname(__DIR__, 2) . '/Gallery.php');
-$coverTemplate = file_get_contents(dirname(__DIR__, 2) . '/includes/main-large.php');
+$coverTemplatePath = dirname(__DIR__, 2) . '/includes/main-large.php';
+$coverTemplate = file_get_contents($coverTemplatePath);
 $bannerStyles = file_get_contents(dirname(__DIR__, 2) . '/assets/parts/_index.scss');
+
+$coverPost = new BannerSourceTemplateWidget('post', 'https://example.test/cover.jpg', '封面图 [作者](https://example.test/author)', '0');
+$coverHtml = $coverPost->render($coverTemplatePath);
+bannerSourceTemplateAssertContains('class="banner-source banner-source--dark"', $coverHtml, '封面文章通过 need() 渲染暗色来源块');
+bannerSourceTemplateAssertSame(
+    true,
+    strpos($coverHtml, 'class="banner-source banner-source--dark"') > strpos($coverHtml, '</article>'),
+    '封面文章来源块位于正文之后'
+);
+bannerSourceTemplateAssertContains('class="banner-source__inner"', $coverHtml, '封面文章来源块不重复嵌套 container');
+bannerSourceTemplateAssertNotContains('banner-source__inner container', $coverHtml, '封面文章来源块不包含多余 container 类');
+bannerSourceTemplateAssertContains('封面图来源：封面图 <a no-pjax target="_blank" rel="noopener noreferrer nofollow" href="https://example.test/author">作者</a>', $coverHtml, '封面文章正常渲染来源文案与链接');
+
+$coverHiddenBannerStyle = new BannerSourceTemplateWidget('post', 'https://example.test/cover.jpg', '隐藏头图样式下的来源', '2');
+$coverHiddenHtml = $coverHiddenBannerStyle->render($coverTemplatePath);
+bannerSourceTemplateAssertContains('class="banner-source banner-source--dark"', $coverHiddenHtml, '封面文章在 bannerStyle=2 时仍按 cover 规则显示来源');
+bannerSourceTemplateAssertContains('封面图来源：隐藏头图样式下的来源', $coverHiddenHtml, '封面文章在 bannerStyle=2 时输出完整来源内容');
+
+$coverEmptySource = new BannerSourceTemplateWidget('post', 'https://example.test/cover.jpg', '', '0');
+bannerSourceTemplateAssertNotContains('class="banner-source', $coverEmptySource->render($coverTemplatePath), '封面文章来源为空时不输出容器');
+
+$coverEmptyBanner = new BannerSourceTemplateWidget('post', '', '无封面图时的来源', '0');
+bannerSourceTemplateAssertNotContains('class="banner-source', $coverEmptyBanner->render($coverTemplatePath), '封面文章未设主图时不输出容器');
 
 bannerSourceTemplateAssertNotContains("\$this->need('includes/banner-source.php')", $mainTemplate, '普通内容不再输出外置来源横带');
 bannerSourceTemplateAssertNotContains("\$this->need('includes/banner-source.php')", $galleryTemplate, 'Gallery 不再输出外置来源横带');
 bannerSourceTemplateAssertContains("\$this->need('includes/banner-source.php')", $coverTemplate, '封面文章保留独立来源布局');
-bannerSourceTemplateAssertContains("\$bannerSourceDisplayMode = 'cover'", $coverTemplate, '封面文章继续使用 cover 显示规则');
+bannerSourceTemplateAssertNotContains('$bannerSourceTheme', $coverTemplate, '封面文章模板不再依赖跨 need() 作用域的局部变量');
 bannerSourceTemplateAssertContains('max-width: 32rem', $bannerStyles, '来源第二行限制阅读宽度');
 bannerSourceTemplateAssertContains('overflow-wrap: anywhere', $bannerStyles, '长来源允许换行');
 bannerSourceTemplateAssertNotContains('text-overflow: ellipsis', $bannerStyles, '来源第二行不截断文本');

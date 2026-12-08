@@ -15,6 +15,10 @@ main {
                 animation: exp-fade-in 0.7s both;
             }
         }
+        > .container {
+            position: relative;
+            z-index: 1;
+        }
         article {
             animation: exp-fade-in 0.7s both;
             animation-delay: 0.3s;
