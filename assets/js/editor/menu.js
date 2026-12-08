@@ -4,32 +4,23 @@ function insertAtCursor(myField, myValue) {
     var textTop = myField.scrollTop;
     var documentTop = document.documentElement.scrollTop;
 
-    //IE 浏览器
-    if (document.selection) {
-        myField.focus();
-        var sel = document.selection.createRange();
-        sel.text = myValue;
-        sel.select();
-    }
-
-    //FireFox、Chrome等
-    else if (myField.selectionStart || myField.selectionStart == '0') {
+    if (myField.selectionStart || myField.selectionStart == '0') {
         var startPos = myField.selectionStart;
         var endPos = myField.selectionEnd;
         myField.value = myField.value.substring(0, startPos) + myValue + myField.value.substring(endPos, myField.value.length);
-        myField.focus();
+        myField.focus({ preventScroll: true });
         myField.selectionStart = startPos + myValue.length;
         myField.selectionEnd = startPos + myValue.length;
     } else {
         myField.value += myValue;
-        myField.focus();
+        myField.focus({ preventScroll: true });
     }
 
     myField.scrollTop = textTop;
-    document.documentElement.scrollTop=documentTop;
+    document.documentElement.scrollTop = documentTop;
 }
 
-var VOID_Editor_Menu = (function ($) {
+var VOID_Editor_Menu = (function () {
     var ALERT_TYPES = {
         NOTE: '说明',
         TIP: '提示',
@@ -172,11 +163,7 @@ var VOID_Editor_Menu = (function ($) {
         textTop = field.scrollTop;
         documentTop = document.documentElement.scrollTop;
         field.value = result.value;
-        try {
-            field.focus({ preventScroll: true });
-        } catch (error) {
-            field.focus();
-        }
+        field.focus({ preventScroll: true });
         field.setSelectionRange(result.selectionStart, result.selectionEnd);
         field.scrollTop = textTop;
         document.documentElement.scrollTop = documentTop;
@@ -189,7 +176,7 @@ var VOID_Editor_Menu = (function ($) {
             return false;
         }
         insertAtCursor(field, PHOTOS_TEMPLATE);
-        $(field).trigger('input');
+        field.dispatchEvent(new Event('input', { bubbles: true }));
         return true;
     }
 
@@ -329,7 +316,7 @@ var VOID_Editor_Menu = (function ($) {
             trigger.setAttribute('aria-controls', isEmotes ? picker.panel.id : menu.id);
             trigger.setAttribute('aria-expanded', isMenu || isEmotes ? 'true' : 'false');
             trigger.setAttribute('aria-label', isEmotes
-                ? '关闭表情选择器'
+                ? '切换至 VOID 扩展菜单'
                 : (isMenu ? '关闭 VOID 扩展菜单' : '插入 VOID 扩展语法'));
         }
 
@@ -426,9 +413,7 @@ var VOID_Editor_Menu = (function ($) {
         }
 
         listen(trigger, 'click', function () {
-            if (picker && picker.isOpen) {
-                openMenu();
-            } else if (menu.hidden) {
+            if ((picker && picker.isOpen) || menu.hidden) {
                 openMenu();
             } else {
                 closeMenu(false);
@@ -542,7 +527,7 @@ var VOID_Editor_Menu = (function ($) {
         },
         init: init
     };
-})(window.jQuery);
+})();
 
 function initEditorToolbar() {
     if (window.VOID_Editor_Menu && typeof window.VOID_Editor_Menu.init === 'function') {

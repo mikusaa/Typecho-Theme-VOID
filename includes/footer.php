@@ -122,7 +122,8 @@ $setting = $GLOBALS['VOIDSetting'];
                 : '/' . ltrim($serviceWorkerSetting, '/');
         ?>
         <script id="void-service-worker-config" type="application/json"><?php echo Utils::encodeJsonForHtml($serviceWorkerUri); ?></script>
-        <script src="<?php Utils::indexTheme('/assets/service-worker-registration.js'); ?>"></script>
+        <script defer src="<?php Utils::indexTheme('/assets/service-worker-registration.js'); ?>"></script>
+        <script src="<?php Utils::indexTheme('/assets/bundle-header.js'); ?>"></script>
         <script data-manual src="<?php Utils::indexTheme('/assets/bundle.js'); ?>"></script>
         <script src="<?php Utils::indexTheme('/assets/VOID.js'); ?>"></script>
         <?php if($setting['pjax']): ?>

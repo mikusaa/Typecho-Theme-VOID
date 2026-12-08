@@ -10,11 +10,6 @@ VOID_AnchorScroller = {
             : Date.now();
     },
 
-    reducedMotion: function () {
-        return !!(window.matchMedia
-            && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    },
-
     getScrollTop: function () {
         var scrollingElement = document.scrollingElement || document.documentElement;
         return scrollingElement ? scrollingElement.scrollTop || 0 : 0;
@@ -44,7 +39,6 @@ VOID_AnchorScroller = {
         try {
             return document.querySelector(target);
         } catch (err) {
-            if (err) return null;
             return null;
         }
     },
@@ -109,8 +103,10 @@ VOID_AnchorScroller = {
         VOID_AnchorScroller.updateLockClass();
     },
 
-    getDesiredTop: function (element, extraOffset) {
-        var targetTop = element.getBoundingClientRect().top + VOID_AnchorScroller.getScrollTop();
+    getDesiredTop: function (element, extraOffset, rectTop, scrollTop) {
+        var currentTop = typeof rectTop === 'number' ? rectTop : element.getBoundingClientRect().top;
+        var currentScrollTop = typeof scrollTop === 'number' ? scrollTop : VOID_AnchorScroller.getScrollTop();
+        var targetTop = currentTop + currentScrollTop;
         return VOID_Ui.getHeaderOffset(targetTop) - extraOffset;
     },
 
@@ -121,10 +117,12 @@ VOID_AnchorScroller = {
             return false;
         }
 
-        var delta = element.getBoundingClientRect().top
-            - VOID_AnchorScroller.getDesiredTop(element, task.extraOffset);
+        var rectTop = element.getBoundingClientRect().top;
+        var scrollTop = VOID_AnchorScroller.getScrollTop();
+        var delta = rectTop
+            - VOID_AnchorScroller.getDesiredTop(element, task.extraOffset, rectTop, scrollTop);
         if (Math.abs(delta) >= 0.5) {
-            VOID_AnchorScroller.setScrollTop(VOID_AnchorScroller.getScrollTop() + delta);
+            VOID_AnchorScroller.setScrollTop(scrollTop + delta);
             task.quietUntil = Math.min(task.maxUntil, VOID_AnchorScroller.now() + 500);
         }
         return true;
@@ -164,7 +162,6 @@ VOID_AnchorScroller = {
             return;
         }
 
-        task.needsMeasure = false;
         if (!VOID_AnchorScroller.align(task)) return;
 
         if (now < task.continuousUntil || !task.observer) {
@@ -181,12 +178,10 @@ VOID_AnchorScroller = {
         task.minUntil = now + 3000;
         task.maxUntil = now + 5000;
         task.quietUntil = task.minUntil;
-        task.needsMeasure = true;
 
         if (typeof window.ResizeObserver === 'function') {
             task.observer = new window.ResizeObserver(function () {
                 if (VOID_AnchorScroller.task !== task) return;
-                task.needsMeasure = true;
                 task.quietUntil = Math.min(task.maxUntil, VOID_AnchorScroller.now() + 500);
                 VOID_AnchorScroller.scheduleFrame(task);
             });
@@ -205,6 +200,11 @@ VOID_AnchorScroller = {
         var settings = options || {};
         if (resolvedTarget === null) return false;
 
+        if (typeof resolvedTarget === 'number') {
+            VOID_AnchorScroller.setScrollTop(resolvedTarget);
+            return true;
+        }
+
         var task = {
             token: ++VOID_AnchorScroller.nextToken,
             target: resolvedTarget,
@@ -214,26 +214,24 @@ VOID_AnchorScroller = {
             timer: null,
             observer: null
         };
-        VOID_AnchorScroller.task = task;
-        VOID_AnchorScroller.bindInteraction();
-        VOID_AnchorScroller.updateLockClass();
+        var behavior = VOID_Util.prefersReducedMotion() ? 'auto' : (settings.behavior || 'smooth');
 
-        if (typeof resolvedTarget === 'number') {
-            VOID_AnchorScroller.setScrollTop(resolvedTarget);
-            VOID_AnchorScroller.stop(task.token);
-            return true;
-        }
-
-        var behavior = VOID_AnchorScroller.reducedMotion() ? 'auto' : (settings.behavior || 'smooth');
         if (behavior === 'auto') {
+            VOID_AnchorScroller.task = task;
             if (!VOID_AnchorScroller.align(task)) return false;
             if (task.stabilize) {
+                VOID_AnchorScroller.bindInteraction();
+                VOID_AnchorScroller.updateLockClass();
                 VOID_AnchorScroller.startTracking(task);
             } else {
-                VOID_AnchorScroller.stop(task.token);
+                VOID_AnchorScroller.task = null;
             }
             return true;
         }
+
+        VOID_AnchorScroller.task = task;
+        VOID_AnchorScroller.bindInteraction();
+        VOID_AnchorScroller.updateLockClass();
 
         var targetTop = resolvedTarget.getBoundingClientRect().top + VOID_AnchorScroller.getScrollTop();
         var offset = -VOID_Ui.getHeaderOffset(targetTop) + task.extraOffset;
@@ -264,9 +262,11 @@ VOID_AnchorScroller = {
             && typeof options.keepVisible.getBoundingClientRect === 'function'
             ? options.keepVisible : null;
         var keepVisibleTop = keepVisible ? keepVisible.getBoundingClientRect().top : 0;
-        var restorePosition = function () {
+        var restorePosition = function (measuredTop) {
             if (element.isConnected === false) return;
-            var afterTop = element.getBoundingClientRect().top;
+            var afterTop = typeof measuredTop === 'number'
+                ? measuredTop
+                : element.getBoundingClientRect().top;
             if (Math.abs(afterTop - beforeTop) >= 0.5) {
                 VOID_AnchorScroller.setScrollTop(
                     VOID_AnchorScroller.getScrollTop() + afterTop - beforeTop
@@ -274,15 +274,19 @@ VOID_AnchorScroller = {
             }
         };
         callback();
+        var postTop;
         // 内容收缩时若固定原锚点会把触发控件推出视口上方，改为固定该控件。
         if (keepVisible && keepVisible.isConnected !== false) {
-            var shift = beforeTop - element.getBoundingClientRect().top;
-            if (keepVisible.getBoundingClientRect().bottom + shift <= VOID_Ui.getHeaderOffset()) {
+            postTop = element.getBoundingClientRect().top;
+            var shift = beforeTop - postTop;
+            var keepVisibleRect = keepVisible.getBoundingClientRect();
+            if (keepVisibleRect.bottom + shift <= VOID_Ui.getHeaderOffset()) {
                 element = keepVisible;
                 beforeTop = keepVisibleTop;
+                postTop = keepVisibleRect.top;
             }
         }
-        restorePosition();
+        restorePosition(postTop);
 
         var release = function () {
             VOID_AnchorScroller.layoutLocks = Math.max(0, VOID_AnchorScroller.layoutLocks - 1);

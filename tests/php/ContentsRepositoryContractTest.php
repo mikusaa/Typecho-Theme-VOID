@@ -9,6 +9,7 @@ class RepositoryQuery
     public $owner;
     public $table;
     public $where = array();
+    public $orders = array();
     public $limitValue;
 
     public function __construct($owner = null)
@@ -37,6 +38,7 @@ class RepositoryQuery
 
     public function order($field, $direction)
     {
+        $this->orders[] = array($field, $direction);
         return $this;
     }
 
@@ -81,9 +83,15 @@ class Typecho_Db
     {
         self::$queries[] = $query;
         if ($query->owner) {
-            $id = $query->firstWhereValue();
-            $row = isset(self::$componentRows[$query->owner][$id])
-                ? self::$componentRows[$query->owner][$id] : array();
+            if (isset($query->where[0][0])
+                && in_array($query->where[0][0], array('cid = ?', 'coid = ?', 'mid = ?'), true)) {
+                $id = $query->firstWhereValue();
+                $row = isset(self::$componentRows[$query->owner][$id])
+                    ? self::$componentRows[$query->owner][$id] : array();
+            } else {
+                $row = empty(self::$contentLookupRows)
+                    ? false : array_shift(self::$contentLookupRows);
+            }
             if ($callback && $row) {
                 call_user_func($callback, $row);
             }
@@ -109,6 +117,11 @@ class Typecho_Db
 
 class RepositoryComponent
 {
+    public static $pool = array();
+    public static $allocCalls = array();
+    public static $allocWithAliasCalls = array();
+    public static $destroyCalls = array();
+
     public $cid;
     public $coid;
     public $mid;
@@ -116,12 +129,42 @@ class RepositoryComponent
     public $permalink;
     public $title;
     public $type;
+    public $stack = array();
 
     private $owner;
 
     public function __construct($owner)
     {
         $this->owner = $owner;
+    }
+
+    public static function alloc()
+    {
+        $class = static::class;
+        self::$allocCalls[$class] = (self::$allocCalls[$class] ?? 0) + 1;
+        if (!isset(self::$pool[$class])) {
+            self::$pool[$class] = new static($class);
+        }
+        return self::$pool[$class];
+    }
+
+    public static function allocWithAlias($alias = null)
+    {
+        $class = static::class;
+        self::$allocWithAliasCalls[$class] = (self::$allocWithAliasCalls[$class] ?? 0) + 1;
+        $key = $class . (isset($alias) ? '@' . $alias : '');
+        if (!isset(self::$pool[$key])) {
+            self::$pool[$key] = new static($class);
+        }
+        return self::$pool[$key];
+    }
+
+    public static function destroy($alias = null)
+    {
+        $class = static::class;
+        self::$destroyCalls[$class] = (self::$destroyCalls[$class] ?? 0) + 1;
+        $key = $class . (isset($alias) ? '@' . $alias : '');
+        unset(self::$pool[$key]);
     }
 
     public function select()
@@ -131,6 +174,7 @@ class RepositoryComponent
 
     public function push($row)
     {
+        $this->stack[] = $row;
         foreach ($row as $key => $value) {
             $this->{$key} = $value;
         }
@@ -140,26 +184,24 @@ class RepositoryComponent
 
 class Widget_Abstract_Contents extends RepositoryComponent
 {
-    public static function alloc()
-    {
-        return new self(__CLASS__);
-    }
 }
 
 class Widget_Abstract_Comments extends RepositoryComponent
 {
-    public static function alloc()
+    public $mail;
+    public $author;
+
+    public function push($row)
     {
-        return new self(__CLASS__);
+        if (!isset($row['permalink']) && isset($row['coid'])) {
+            $row['permalink'] = 'https://example.test/comment/' . $row['coid'];
+        }
+        return parent::push($row);
     }
 }
 
 class Widget_Abstract_Metas extends RepositoryComponent
 {
-    public static function alloc()
-    {
-        return new self(__CLASS__);
-    }
 }
 
 class RepositoryCategoryRelated
@@ -255,29 +297,123 @@ Typecho_Db::$componentRows = array(
     )
 );
 
-repositoryAssertSame('文章 7', Contents::getPost(7)->title, 'getPost 通过内容组件读取并 push');
+$globalPost = \Widget\Base\Contents::alloc();
+$globalPost->push(array('cid' => 1, 'title' => '全局池文章'));
+$globalComment = \Widget\Base\Comments::alloc();
+$globalComment->push(array('coid' => 1, 'permalink' => 'https://example.test/comment/global'));
+$globalMeta = \Widget\Base\Metas::alloc();
+$globalMeta->push(array('mid' => 1, 'name' => '全局池分类'));
+
+$post7 = Contents::getPost(7);
+$post8 = Contents::getPost(8);
+$missingPost = Contents::getPost(999);
+repositoryAssertSame('文章 7', $post7->title, 'getPost 通过内容组件读取并 push');
+repositoryAssertSame('上一篇', $post8->title, '连续调用 getPost 读取到各自文章');
+repositoryAssertSame(true, $post7 !== $post8, '连续 getPost 返回独立实例，不互相覆盖');
+repositoryAssertSame('文章 7', $post7->title, '后续 getPost 不覆盖之前返回的文章实例');
+repositoryAssertSame(null, $missingPost->cid, '不存在的文章 ID 返回空组件而不是旧查询残留');
+repositoryAssertSame(null, $missingPost->title, '不存在的文章 ID 不泄露前一次查询标题');
+repositoryAssertSame('全局池文章', $globalPost->title, 'getPost 不污染全局 Contents 单例池');
+
+$post7Again = Contents::getPost(7);
+repositoryAssertSame(true, $post7 !== $post7Again, '重复查询同一 cid 返回独立干净实例');
+repositoryAssertSame(1, count($post7Again->stack), '重复查询同一 cid 不累积重复堆栈行');
+
+$comment3 = Contents::getComment(3);
+$comment4 = Contents::getComment(4);
+$missingComment = Contents::getComment(999);
 repositoryAssertSame(
     'https://example.test/comment/3',
-    Contents::getComment(3)->permalink,
+    $comment3->permalink,
     'getComment 通过评论组件读取并 push'
 );
-repositoryAssertSame('标签', Contents::getMeta(11)->name, 'getMeta 通过 Meta 组件读取并 push');
+repositoryAssertSame(true, $comment3 !== $comment4, '连续 getComment 返回独立实例');
+repositoryAssertSame('https://example.test/comment/3', $comment3->permalink, '后续 getComment 不覆盖先前实例');
+repositoryAssertSame(null, $missingComment->permalink, '不存在的评论 ID 不返回旧查询残留');
+repositoryAssertSame('https://example.test/comment/global', $globalComment->permalink, 'getComment 不污染全局 Comments 单例池');
+
+$meta11 = Contents::getMeta(11);
+$meta12 = Contents::getMeta(12);
+$missingMeta = Contents::getMeta(999);
+repositoryAssertSame('标签', $meta11->name, 'getMeta 通过 Meta 组件读取并 push');
+repositoryAssertSame(true, $meta11 !== $meta12, '连续 getMeta 返回独立实例');
+repositoryAssertSame('标签', $meta11->name, '后续 getMeta 不覆盖先前实例');
+repositoryAssertSame(null, $missingMeta->name, '不存在的 Meta ID 不返回旧查询残留');
+repositoryAssertSame('全局池分类', $globalMeta->name, 'getMeta 不污染全局 Metas 单例池');
+
+repositoryAssertSame(3, count(RepositoryComponent::$pool), '临时别名实例已释放，对象池仅保留全局单例');
 
 Typecho_Db::$commentRows = array(
     array('coid' => 3, 'mail' => 'a@example.test', 'author' => 'A'),
     array('coid' => 4, 'mail' => 'b@example.test', 'author' => 'B')
 );
+$queriesBeforeRecent = count(Typecho_Db::$queries);
 $recent = Contents::getRecentComments(2);
 repositoryAssertSame(2, count($recent), '最近评论保留查询限制和行数');
+repositoryAssertSame(1, count(Typecho_Db::$queries) - $queriesBeforeRecent, '最近评论只执行 1 次查询，无 N+1 查询');
+repositoryAssertSame('https://example.test/comment/3', $recent[0]['permalink'], '最近评论首条由评论组件生成 permalink');
 repositoryAssertSame('https://example.test/comment/4', $recent[1]['permalink'], '最近评论由评论组件生成 permalink');
+repositoryAssertSame('https://example.test/comment/global', $globalComment->permalink, '最近评论不污染全局 Comments 单例池');
+repositoryAssertSame(3, count(RepositoryComponent::$pool), '最近评论临时别名实例已释放');
 
 $archive = new stdClass();
+$archive->cid = 7;
 $archive->created = 1000;
 $archive->type = 'post';
-Typecho_Db::$contentLookupRows = array(array('cid' => 8), array('cid' => 9), false);
-repositoryAssertSame('上一篇', Contents::thePrev($archive)->title, '上一篇查询后通过文章组件返回');
-repositoryAssertSame('下一篇', Contents::theNext($archive)->title, '下一篇查询后通过文章组件返回');
+$queriesBeforePrevNext = count(Typecho_Db::$queries);
+Typecho_Db::$contentLookupRows = array(
+    array('cid' => 8, 'title' => '上一篇'),
+    array('cid' => 9, 'title' => '下一篇'),
+    false
+);
+$prevPost = Contents::thePrev($archive);
+$nextPost = Contents::theNext($archive);
+repositoryAssertSame('上一篇', $prevPost->title, '上一篇查询后通过文章组件返回');
+repositoryAssertSame('下一篇', $nextPost->title, '下一篇查询后通过文章组件返回');
+repositoryAssertSame('上一篇', $prevPost->title, '调用 theNext 后先前取得的 thePrev 对象内容保持不变');
 repositoryAssertSame(null, Contents::theNext($archive), '没有下一篇时返回 null');
+repositoryAssertSame(3, count(Typecho_Db::$queries) - $queriesBeforePrevNext, 'thePrev/theNext 每次只执行 1 次查询');
+repositoryAssertSame(3, count(RepositoryComponent::$pool), 'thePrev/theNext 临时别名实例已释放');
+
+$prevLookupQuery = Typecho_Db::$queries[$queriesBeforePrevNext];
+$nextLookupQuery = Typecho_Db::$queries[$queriesBeforePrevNext + 1];
+repositoryAssertSame(
+    array(
+        '(table.contents.created < ? OR (table.contents.created = ? AND table.contents.cid < ?))',
+        array(1000, 1000, 7)
+    ),
+    $prevLookupQuery->where[0],
+    'thePrev 使用 created + cid 复合条件处理同秒文章'
+);
+repositoryAssertSame(
+    array(
+        array('table.contents.created', Typecho_Db::SORT_DESC),
+        array('table.contents.cid', Typecho_Db::SORT_DESC)
+    ),
+    $prevLookupQuery->orders,
+    'thePrev 按 created DESC, cid DESC 排序'
+);
+repositoryAssertSame(
+    array(
+        '(table.contents.created > ? OR (table.contents.created = ? AND table.contents.cid > ?))',
+        array(1000, 1000, 7)
+    ),
+    $nextLookupQuery->where[0],
+    'theNext 使用 created + cid 复合条件处理同秒文章'
+);
+repositoryAssertSame(
+    array('table.contents.created < ?', array(5000)),
+    $nextLookupQuery->where[1],
+    'theNext 继续过滤未来发布文章'
+);
+repositoryAssertSame(
+    array(
+        array('table.contents.created', Typecho_Db::SORT_ASC),
+        array('table.contents.cid', Typecho_Db::SORT_ASC)
+    ),
+    $nextLookupQuery->orders,
+    'theNext 按 created ASC, cid ASC 排序'
+);
 
 RepositoryTagRelated::$rows = array(
     array('mid' => 11, 'name' => '标签', 'slug' => 'test', 'permalink' => '/tag/test'),
@@ -307,7 +443,7 @@ foreach (Typecho_Db::$queries as $query) {
         $oneRowQueries++;
     }
 }
-repositoryAssertSame(7, $oneRowQueries, '单对象读取全部保留 limit(1)');
+repositoryAssertSame(13, $oneRowQueries, '单对象读取全部保留 limit(1)');
 
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} repository contract test(s) failed.\n");

@@ -8,6 +8,7 @@ VOID_Ui = {
     loginActionTimeout: 8000,
     loginActionTimer: null,
     scrollHandler: null,
+    scrollRaf: null,
     settingPanelActive: false,
     settingPanelTimer: null,
     touchEndHandler: null,
@@ -15,39 +16,39 @@ VOID_Ui = {
     headroomElement: null,
     headroomInstance: null,
 
-    checkGoTop: function () {
+    getScrollTop: function () {
+        var el = document.scrollingElement || document.documentElement;
+        return el ? el.scrollTop : null;
+    },
+
+    checkGoTop: function (top) {
         var control = document.getElementById('go-top');
-        var scrollingElement = document.scrollingElement || document.documentElement;
-
-        if (!control || !scrollingElement) return;
-        control.classList.toggle('show', scrollingElement.scrollTop > window.innerHeight);
+        top = typeof top === 'number' ? top : VOID_Ui.getScrollTop();
+        if (control && top !== null) control.classList.toggle('show', top > window.innerHeight);
     },
 
-    checkHeader: function () {
+    checkHeader: function (top, header, bannerHeight) {
         if (VOIDConfig.headerMode == 2) return;
-        var banner = document.querySelector('.lazy-wrap');
-        var header = document.querySelector('body>header');
-        var scrollingElement = document.scrollingElement || document.documentElement;
-
-        if (!banner || !header || !scrollingElement) return;
-        header.classList.toggle(
-            'pull-up',
-            scrollingElement.scrollTop > VOID_Util.getContentHeight(banner)
-        );
+        header = header || document.querySelector('body>header');
+        top = typeof top === 'number' ? top : VOID_Ui.getScrollTop();
+        if (!header || top === null) return;
+        var banner = typeof bannerHeight === 'number' ? null : document.querySelector('.lazy-wrap');
+        var height = typeof bannerHeight === 'number'
+            ? bannerHeight : (banner ? VOID_Util.getContentHeight(banner) : null);
+        if (height !== null) header.classList.toggle('pull-up', top > height);
     },
 
-    resolveScrollTarget: function (target) {
-        if (target === null) return null;
-        if (typeof(target) == 'number') return target;
-        if (typeof(target) == 'object') {
-            return target.getBoundingClientRect().top + document.documentElement.scrollTop;
+    updateScrollState: function () {
+        var top = VOID_Ui.getScrollTop();
+        var header = top !== null && VOIDConfig.headerMode != 2 ? document.querySelector('body>header') : null;
+        var banner = header ? document.querySelector('.lazy-wrap') : null;
+        var bannerHeight = banner ? VOID_Util.getContentHeight(banner) : null;
+
+        if (top !== null) {
+            VOID_Ui.checkGoTop(top);
+            if (bannerHeight !== null) VOID_Ui.checkHeader(top, header, bannerHeight);
         }
-        if (typeof(target) == 'string') {
-            var el = document.querySelector(target);
-            if (!el) return null;
-            return el.getBoundingClientRect().top + document.documentElement.scrollTop;
-        }
-        return null;
+        if (!('ontouchstart' in document)) VOID_Ui.closeSettingPanel();
     },
 
     getHeaderOffset: function (targetTop) {
@@ -108,7 +109,12 @@ VOID_Ui = {
         if (!form) return;
         form.classList.toggle('opened');
         input = form.querySelector('input');
-        if (input) input.focus();
+        if (!input) return;
+        if (form.classList.contains('opened')) {
+            input.focus();
+        } else if (document.activeElement === input && typeof input.blur === 'function') {
+            input.blur();
+        }
     },
 
     toggleNav: function (item) {
@@ -152,6 +158,11 @@ VOID_Ui = {
     closeSettingPanel: function (immediate) {
         var settingPanel = document.getElementById('setting-panel');
 
+        if (!VOID_Ui.settingPanelActive
+            && (!settingPanel || settingPanel.hidden)
+            && VOID_Ui.settingPanelTimer === null) {
+            return;
+        }
         VOID_Ui.settingPanelActive = false;
         if (VOID_Ui.settingPanelTimer !== null) {
             window.clearTimeout(VOID_Ui.settingPanelTimer);
@@ -284,6 +295,7 @@ VOID_Ui = {
     // 关闭模态框
     closeModal: function () {
         document.body.classList.remove('modal-open');
+        document.body.style.top = '';
         document.scrollingElement.scrollTop = VOID_Ui.scrollTop;
     },
 
@@ -313,21 +325,19 @@ VOID_Ui = {
         if (VOID_Ui.dismissRoot === root && VOID_Ui.dismissHandler) return;
         VOID_Ui.unbindDismissEvents();
         VOID_Ui.dismissHandler = function (event) {
-            var searchForm;
+            var searchForm = document.querySelector('.mobile-search-form.opened');
 
-            if (!VOID_Util.clickIn(event, '.mobile-search-form')
+            if (searchForm
+                && !VOID_Util.clickIn(event, '.mobile-search-form')
                 && !VOID_Util.clickIn(event, '#toggle-mobile-search')) {
-                searchForm = document.querySelector('.mobile-search-form.opened');
-                if (searchForm) {
-                    searchForm.classList.remove('opened');
-                    event.preventDefault();
-                    event.stopPropagation();
-                    return;
-                }
+                searchForm.classList.remove('opened');
+                event.preventDefault();
+                event.stopPropagation();
+                return;
             }
-            if (!VOID_Util.clickIn(event, '#toggle-setting-pc')
+            if (document.body.classList.contains('setting-panel-show')
+                && !VOID_Util.clickIn(event, '#toggle-setting-pc')
                 && !VOID_Util.clickIn(event, '#toggle-setting')
-                && document.body.classList.contains('setting-panel-show')
                 && !VOID_Util.clickIn(event, '#setting-panel')) {
                 VOID_Ui.closeSettingPanel();
                 event.preventDefault();
@@ -359,10 +369,13 @@ VOID_Ui = {
             document.addEventListener('touchend', VOID_Ui.touchEndHandler, { passive: true });
         }
         VOID_Ui.scrollHandler = function () {
-            VOID_Ui.checkGoTop();
-            VOID_Ui.checkHeader();
-            if (!('ontouchstart' in document)) {
-                VOID_Ui.closeSettingPanel();
+            if (typeof window.requestAnimationFrame !== 'function') {
+                VOID_Ui.updateScrollState();
+            } else if (VOID_Ui.scrollRaf === null) {
+                VOID_Ui.scrollRaf = window.requestAnimationFrame(function () {
+                    VOID_Ui.scrollRaf = null;
+                    VOID_Ui.updateScrollState();
+                });
             }
         };
         document.addEventListener('scroll', VOID_Ui.scrollHandler, { passive: true });
@@ -380,9 +393,13 @@ VOID_Ui = {
         if (VOID_Ui.scrollHandler) {
             document.removeEventListener('scroll', VOID_Ui.scrollHandler);
         }
+        if (VOID_Ui.scrollRaf !== null && typeof window.cancelAnimationFrame === 'function') {
+            window.cancelAnimationFrame(VOID_Ui.scrollRaf);
+        }
         VOID_Ui.touchStartHandler = null;
         VOID_Ui.touchEndHandler = null;
         VOID_Ui.scrollHandler = null;
+        VOID_Ui.scrollRaf = null;
         VOID_Ui.globalEventsBound = false;
     },
 

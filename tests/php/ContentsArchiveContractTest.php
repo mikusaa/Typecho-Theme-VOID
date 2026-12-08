@@ -252,7 +252,10 @@ class Typecho_Common
 
 class Widget_Abstract_Contents
 {
+    public static $pool = array();
     public static $allocCalls = 0;
+    public static $allocWithAliasCalls = 0;
+    public static $destroyCalls = 0;
     public static $pushedCategoriesByCid = array();
     public $title;
     public $permalink;
@@ -261,7 +264,27 @@ class Widget_Abstract_Contents
     public static function alloc()
     {
         ++self::$allocCalls;
-        return new self();
+        if (!isset(self::$pool['default'])) {
+            self::$pool['default'] = new self();
+        }
+        return self::$pool['default'];
+    }
+
+    public static function allocWithAlias($alias = null)
+    {
+        ++self::$allocWithAliasCalls;
+        $key = isset($alias) ? 'alias:' . $alias : 'default';
+        if (!isset(self::$pool[$key])) {
+            self::$pool[$key] = new self();
+        }
+        return self::$pool[$key];
+    }
+
+    public static function destroy($alias = null)
+    {
+        ++self::$destroyCalls;
+        $key = isset($alias) ? 'alias:' . $alias : 'default';
+        unset(self::$pool[$key]);
     }
 
     public function push($row)
@@ -280,6 +303,8 @@ class Widget_Abstract_Contents
     public static function resetCounters()
     {
         self::$allocCalls = 0;
+        self::$allocWithAliasCalls = 0;
+        self::$destroyCalls = 0;
         self::$pushedCategoriesByCid = array();
     }
 }
@@ -459,6 +484,8 @@ Widget_Metas_Category_List::$rows = array(
     )
 );
 
+$globalArchiveContents = \Widget\Base\Contents::alloc();
+$globalArchiveContents->title = '全局池保留标题';
 contentsArchiveResetCounters();
 $widget = new ArchiveContractWidget();
 $archives = Contents::archives($widget);
@@ -492,9 +519,17 @@ contentsArchiveAssertSame(
 contentsArchiveAssertSame(false, array_key_exists('words', $post102), '插件能力关闭时不读取归档字数');
 
 contentsArchiveAssertSame(1, ArchiveContractDb::$fetchesByTable['table.contents'], '公开文章只查询一次');
+$defaultArchiveFields = ArchiveContractDb::$queriesByTable['table.contents'][0]->fields;
+contentsArchiveAssertSame(true, !empty($defaultArchiveFields), '默认归档查询显式指定列而非 SELECT *');
+contentsArchiveAssertSame(false, in_array('table.contents.text', $defaultArchiveFields, true), '不需要摘要时不查询文章正文 text 列');
+contentsArchiveAssertSame(false, in_array('table.contents.wordCount', $defaultArchiveFields, true), '未启用插件时不查询 wordCount 列');
 contentsArchiveAssertSame(1, ArchiveContractDb::$fetchesByTable['table.relationships'], '全部文章分类关系只查询一次');
 contentsArchiveAssertSame(1, Widget_Metas_Category_List::$allocCalls, '分类树及 permalink 只加载一次');
-contentsArchiveAssertSame(5, Widget_Abstract_Contents::$allocCalls, '每篇实际归档文章都经过内容组件');
+contentsArchiveAssertSame(0, Widget_Abstract_Contents::$allocCalls, '归档构建不污染全局 Contents 单例池');
+contentsArchiveAssertSame(1, Widget_Abstract_Contents::$allocWithAliasCalls, '归档构建复用单个隔离别名内容组件');
+contentsArchiveAssertSame(1, Widget_Abstract_Contents::$destroyCalls, '归档隔离别名实例在分配后即释放池槽位');
+contentsArchiveAssertSame('全局池保留标题', $globalArchiveContents->title, '归档构建不覆盖全局 Contents 单例状态');
+contentsArchiveAssertSame(5, count(Widget_Abstract_Contents::$pushedCategoriesByCid), '每篇实际归档文章都经过内容组件');
 contentsArchiveAssertSame(
     array(7, 9),
     array_column(Widget_Abstract_Contents::$pushedCategoriesByCid[102], 'mid'),
@@ -505,6 +540,9 @@ contentsArchiveAssertSame(false, method_exists('Widget_Metas_Category_List', 'to
 contentsArchiveResetCounters();
 $GLOBALS['VOIDSetting'] = array('VOIDPlugin' => true);
 $pluginArchives = Contents::archives($widget);
+$pluginArchiveFields = ArchiveContractDb::$queriesByTable['table.contents'][0]->fields;
+contentsArchiveAssertSame(true, in_array('table.contents.wordCount', $pluginArchiveFields, true), '启用插件时归档查询包含 wordCount 列');
+contentsArchiveAssertSame(false, in_array('table.contents.text', $pluginArchiveFields, true), '启用插件但不需要摘要时仍不查询 text 列');
 contentsArchiveAssertSame(1234, contentsArchiveFindPost($pluginArchives, 102)['words'], '兼容插件启用时输出归档字数');
 contentsArchiveAssertSame(
     false,
@@ -513,6 +551,8 @@ contentsArchiveAssertSame(
 );
 
 $excerptArchives = Contents::archives($widget, true);
+$excerptArchiveFields = ArchiveContractDb::$queriesByTable['table.contents'][1]->fields;
+contentsArchiveAssertSame(true, in_array('table.contents.text', $excerptArchiveFields, true), '请求摘要时归档查询包含 text 列');
 contentsArchiveAssertSame(
     '摘要102' . str_repeat('字', 25) . '...',
     contentsArchiveFindPost($excerptArchives, 102)['excerpt'],

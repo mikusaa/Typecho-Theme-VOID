@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { readHeaderSource } = require('./helpers/header-source.cjs');
+const { readHeaderModule, readHeaderSource } = require('./helpers/header-source.cjs');
 const { readVoidSource } = require('./helpers/void-source.cjs');
 
 class FakeClassList {
@@ -157,7 +157,7 @@ function loadVoid(card, config, options = {}) {
     };
 
     vm.runInNewContext(
-        readVoidSource(),
+        [readHeaderModule('util'), readVoidSource()].join('\n'),
         context
     );
 
@@ -273,6 +273,19 @@ test('friend cards load immediately when lazy loading is disabled', () => {
     assert.equal(image.getAttribute('loading'), null);
     assert.equal(image.getAttribute('data-src'), null);
     assert.equal(image.className, '');
+});
+
+test('friend cards with empty data-thumb mark error without inserting an empty img', () => {
+    const card = createCard('Empty Avatar');
+    card.thumb.setAttribute('data-thumb', '   ');
+    const { content } = loadVoid(card, { lazyload: true });
+
+    content.parseBoardThumbs();
+
+    assert.equal(card.thumb.querySelector('img'), null);
+    assert.equal(card.thumb.classList.contains('error'), true);
+    assert.equal(card.thumb.getAttribute('data-fallback'), 'E');
+    assert.equal(card.title.querySelector('.board-title-text').textContent, 'Empty Avatar');
 });
 
 test('friend card source includes the dark surface and two-line title contract', () => {

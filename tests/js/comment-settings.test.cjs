@@ -3,9 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { readHeaderModule } = require('./helpers/header-source.cjs');
 const { readVoidModule } = require('./helpers/void-source.cjs');
 
-const ajaxCommentSource = readVoidModule('comments');
+const ajaxCommentSource = [readHeaderModule('util'), readVoidModule('comments')].join('\n');
 const commentStyles = fs.readFileSync(path.resolve(__dirname, '../../assets/parts/_comments.scss'), 'utf8');
 
 function loadAjaxComment(jQuery, document = {}, window = {}) {
@@ -563,9 +564,10 @@ test('comment thread spacing and reduced-motion entry remain stable', () => {
     assert.doesNotMatch(commentStyles, /&\.is-collapsed\s*\{/);
     assert.doesNotMatch(commentStyles, /padding-bottom:\s*1\.8rem;/);
     assert.match(commentStyles, /html\.void-anchor-scrolling[\s\S]*?overflow-anchor:\s*none;/);
+    const voidStyles = fs.readFileSync(path.resolve(__dirname, '../../assets/VOID.scss'), 'utf8');
     assert.match(
-        commentStyles,
-        /@media \(prefers-reduced-motion: reduce\)[\s\S]*?#comments\.float-up[\s\S]*?animation:\s*none;/
+        voidStyles,
+        /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.float-up[\s\S]*?animation:\s*none;/
     );
 });
 
@@ -581,11 +583,13 @@ function createAntiSpamEnvironment() {
             }
         }
     };
+    const listenerOptions = new Map();
     const window = {
-        addEventListener(name, listener) {
+        addEventListener(name, listener, options) {
             const current = listeners.get(name) || [];
             current.push(listener);
             listeners.set(name, current);
+            listenerOptions.set(name, options);
         },
         removeEventListener(name, listener) {
             const current = listeners.get(name) || [];
@@ -606,7 +610,7 @@ function createAntiSpamEnvironment() {
         }
     };
 
-    return { document, form, listeners, window };
+    return { document, form, listenerOptions, listeners, window };
 }
 
 test('PJAX anti-spam token waits for a real interaction and cleans listeners', () => {
@@ -618,6 +622,8 @@ test('PJAX anti-spam token waits for a real interaction and cleans listeners', (
         Array.from(environment.listeners.keys()).sort(),
         ['keyup', 'mousemove', 'scroll', 'touchstart']
     );
+    assert.equal(environment.listenerOptions.get('scroll').passive, true);
+    assert.equal(environment.listenerOptions.get('touchstart').passive, true);
     assert.equal(environment.form.appended.length, 0);
 
     environment.listeners.get('mousemove')[0]();

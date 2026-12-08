@@ -86,6 +86,7 @@ var AjaxComment = {
 
     installAntiSpamToken: function (form, token) {
         var events = ['scroll', 'mousemove', 'keyup', 'touchstart'];
+        var passiveEvents = { scroll: true, touchstart: true };
         var input = document.createElement('input');
         var listening = true;
 
@@ -104,7 +105,11 @@ var AjaxComment = {
             }
             listening = false;
             for (var i = 0; i < events.length; i++) {
-                window.removeEventListener(events[i], append);
+                if (passiveEvents[events[i]]) {
+                    window.removeEventListener(events[i], append, { passive: true });
+                } else {
+                    window.removeEventListener(events[i], append);
+                }
             }
             if (AjaxComment.antiSpamCleanup === cleanup) {
                 AjaxComment.antiSpamCleanup = null;
@@ -123,7 +128,11 @@ var AjaxComment = {
         }
 
         for (var i = 0; i < events.length; i++) {
-            window.addEventListener(events[i], append);
+            if (passiveEvents[events[i]]) {
+                window.addEventListener(events[i], append, { passive: true });
+            } else {
+                window.addEventListener(events[i], append);
+            }
         }
         AjaxComment.antiSpamCleanup = cleanup;
     },
@@ -173,26 +182,6 @@ var AjaxComment = {
             child = child.nextElementSibling;
         }
         return elements;
-    },
-
-    focusWithoutScroll: function (element) {
-        var scrollLeft;
-        var scrollTop;
-
-        if (!element || typeof element.focus !== 'function') {
-            return;
-        }
-
-        try {
-            element.focus({ preventScroll: true });
-        } catch (err) {
-            scrollLeft = window.pageXOffset || 0;
-            scrollTop = window.pageYOffset || 0;
-            element.focus();
-            if (typeof window.scrollTo === 'function') {
-                window.scrollTo(scrollLeft, scrollTop);
-            }
-        }
     },
 
     preserveLayout: function (element, callback, options) {
@@ -258,7 +247,7 @@ var AjaxComment = {
 
         textarea = response.querySelector('textarea[name="text"]');
         if (textarea) {
-            AjaxComment.focusWithoutScroll(textarea);
+            VOID_Util.focusWithoutScroll(textarea);
         }
         return false;
     },
@@ -329,19 +318,15 @@ var AjaxComment = {
         AjaxComment.pagerHandler = function (event) {
             var target = event.target && event.target.nodeType === 3
                 ? event.target.parentElement : event.target;
-            var pager = target && typeof target.closest === 'function'
+            var pager = target && target.closest
                 ? target.closest(AjaxComment.commentPager) : null;
             var href;
 
-            if (!pager || (document.documentElement
-                && typeof document.documentElement.contains === 'function'
-                && !document.documentElement.contains(pager))) {
+            if (!pager || !document.documentElement.contains(pager)) {
                 return;
             }
 
-            if (event.defaultPrevented
-                || (typeof event.button === 'number' && event.button !== 0)
-                || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+            if (!VOID_Util.isPrimaryClick(event)) {
                 return;
             }
 
@@ -377,9 +362,10 @@ var AjaxComment = {
     },
 
     afterPagePjax: function (options) {
-        VOID_Content.parseUrl();
-        VOID_Content.highlight();
-        VOID_Vote.reload();
+        var commentsRoot = document.getElementById('comments') || document;
+        VOID_Content.parseUrl(commentsRoot);
+        VOID_Content.highlight(commentsRoot);
+        VOID_Vote.reload(commentsRoot);
         VOID.initEmotes();
         AjaxComment.init();
         if (options && options.fromPopstate && AjaxComment.getHashCommentSelector()) {
@@ -392,8 +378,7 @@ var AjaxComment = {
     },
 
     resolveCommentTarget: function (trigger) {
-        var comment = trigger && typeof trigger.closest === 'function'
-            ? trigger.closest('[data-comment-id], .comment-body[id]') : null;
+        var comment = trigger ? trigger.closest('[data-comment-id], .comment-body[id]') : null;
         if (!comment) {
             return '';
         }
@@ -623,7 +608,7 @@ var AjaxComment = {
         AjaxComment.restoreReplyForm();
         AjaxComment.resetReplyTriggerState();
         if (activeTrigger) {
-            AjaxComment.focusWithoutScroll(activeTrigger);
+            VOID_Util.focusWithoutScroll(activeTrigger);
         }
         return false;
     },
@@ -702,7 +687,6 @@ var AjaxComment = {
 
             for (var i = 0; i < items.length; i++) {
                 items[i].classList.add('comment-thread-item');
-                items[i].setAttribute('data-thread-index', i);
                 list.appendChild(items[i]);
             }
 
@@ -721,7 +705,6 @@ var AjaxComment = {
         items = AjaxComment.getDirectElements(list, '.comment-body');
         for (var index = 0; index < items.length; index++) {
             items[index].classList.add('comment-thread-item');
-            items[index].setAttribute('data-thread-index', index);
         }
 
         AjaxComment.bindThreadPanel(children);
@@ -860,7 +843,7 @@ var AjaxComment = {
     focusThreadControl: function (children, selector) {
         var control = children ? children.querySelector(selector) : null;
 
-        AjaxComment.focusWithoutScroll(control);
+        VOID_Util.focusWithoutScroll(control);
     },
 
     updateThreadLayout: function (children, callback, options) {
@@ -893,8 +876,7 @@ var AjaxComment = {
         children.__voidThreadHandler = function (event) {
             var target = event.target && event.target.nodeType === 3
                 ? event.target.parentElement : event.target;
-            var button = target && typeof target.closest === 'function'
-                ? target.closest('button') : null;
+            var button = target && target.closest ? target.closest('button') : null;
             var targetPage;
             var currentPage;
 
@@ -1014,14 +996,15 @@ var AjaxComment = {
         footer.appendChild(pagination);
     },
 
-    renderThreadPage: function (children, targetPage) {
+    renderThreadPage: function (children, targetPage, preResolvedFocusComment) {
         var list = AjaxComment.getDirectElement(children, '.comment-thread-list');
         var items = AjaxComment.getDirectElements(list, '.comment-thread-item');
         var focusCommentId = String(AjaxComment.threadFocusPendingId || '');
         var parentCommentId = children.parentElement
             ? String(children.parentElement.id || '').replace(/^comment-/, '') : '';
-        var focusComment = focusCommentId && document.getElementById
-            ? document.getElementById('comment-' + focusCommentId) : null;
+        var focusComment = arguments.length >= 3
+            ? (focusCommentId ? preResolvedFocusComment : null)
+            : (focusCommentId ? document.getElementById('comment-' + focusCommentId) : null);
         var totalItems = items.length;
         var previewSize = AjaxComment.threadPreviewSize;
         var pageSize = AjaxComment.threadPageSize;
@@ -1088,6 +1071,8 @@ var AjaxComment = {
 
     applyThreadPanels: function () {
         var parents = document.querySelectorAll('#comments > .comment-list > .comment-body.comment-parent');
+        var focusCommentId = String(AjaxComment.threadFocusPendingId || '');
+        var focusComment = focusCommentId ? document.getElementById('comment-' + focusCommentId) : null;
         var children;
         var list;
 
@@ -1105,7 +1090,7 @@ var AjaxComment = {
             if (!children.getAttribute('data-thread-expanded')) {
                 children.setAttribute('data-thread-expanded', 'false');
             }
-            AjaxComment.renderThreadPage(children);
+            AjaxComment.renderThreadPage(children, undefined, focusComment);
         }
 
         AjaxComment.threadFocusPendingId = '';
@@ -1165,13 +1150,7 @@ var AjaxComment = {
     },
 
     parseCommentResponse: function (html) {
-        var parsed = new DOMParser().parseFromString(String(html || ''), 'text/html');
-
-        if (!parsed || typeof parsed.querySelector !== 'function'
-            || parsed.querySelector('parsererror')) {
-            throw new Error('Invalid comment response');
-        }
-        return parsed;
+        return new DOMParser().parseFromString(String(html || ''), 'text/html');
     },
 
     normalizeResponseText: function (value) {
@@ -1235,6 +1214,50 @@ var AjaxComment = {
         return newest ? String(newest) : '';
     },
 
+    ensureCommentCountNumber: function (count) {
+        var number;
+        var text;
+        var matched;
+        var before;
+        var after;
+
+        if (!count) {
+            return null;
+        }
+
+        number = count.querySelector('.num');
+        if (number) {
+            return number;
+        }
+
+        text = String(count.textContent || '');
+        matched = text.match(/\d+/);
+        while (count.firstChild) {
+            count.removeChild(count.firstChild);
+        }
+
+        number = document.createElement('span');
+        number.className = 'num';
+        if (matched) {
+            before = text.slice(0, matched.index);
+            after = text.slice(matched.index + matched[0].length);
+            number.textContent = matched[0];
+            if (before) {
+                count.appendChild(document.createTextNode(before));
+            }
+            count.appendChild(number);
+            if (after) {
+                count.appendChild(document.createTextNode(after));
+            }
+        } else {
+            number.textContent = '0';
+            count.appendChild(document.createTextNode('已有 '));
+            count.appendChild(number);
+            count.appendChild(document.createTextNode(' 条评论'));
+        }
+        return number;
+    },
+
     ensureCommentList: function () {
         var comments = document.querySelector('#comments');
         var list = document.querySelector('#comments > .comment-list');
@@ -1243,7 +1266,11 @@ var AjaxComment = {
         var count;
         var number;
 
-        if (list || !comments) {
+        if (!comments) {
+            return list;
+        }
+        if (list) {
+            AjaxComment.ensureCommentCountNumber(comments.querySelector('.comment-num'));
             return list;
         }
 
@@ -1266,19 +1293,7 @@ var AjaxComment = {
             comments.appendChild(separator);
         }
 
-        count = separator.querySelector('.comment-num');
-        number = count ? count.querySelector('.num') : null;
-        if (count && !number) {
-            while (count.firstChild) {
-                count.removeChild(count.firstChild);
-            }
-            count.appendChild(document.createTextNode('已有 '));
-            number = document.createElement('span');
-            number.className = 'num';
-            number.textContent = '0';
-            count.appendChild(number);
-            count.appendChild(document.createTextNode(' 条评论'));
-        }
+        AjaxComment.ensureCommentCountNumber(separator.querySelector('.comment-num'));
 
         list = document.createElement('div');
         list.className = 'comment-list';
@@ -1287,13 +1302,10 @@ var AjaxComment = {
     },
 
     revealComment: function (comment) {
-        var reducedMotion = window.matchMedia
-            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
         if (!comment || !comment.style) {
             return;
         }
-        if (reducedMotion || typeof window.requestAnimationFrame !== 'function') {
+        if (VOID_Util.prefersReducedMotion() || typeof window.requestAnimationFrame !== 'function') {
             comment.style.opacity = '1';
             return;
         }
@@ -1310,9 +1322,7 @@ var AjaxComment = {
         return AjaxComment.submitForm === form
             && AjaxComment.submitToken === token
             && AjaxComment.submitGeneration === generation
-            && (!document.documentElement
-                || typeof document.documentElement.contains !== 'function'
-                || document.documentElement.contains(form));
+            && document.documentElement.contains(form);
     },
 
     releaseSubmit: function (token, generation) {
@@ -1380,12 +1390,13 @@ var AjaxComment = {
         AjaxComment.newID = '';
     },
 
-    finish: function (form, token) {
+    finish: function (form, token, insertedComment) {
         var newCommentId = AjaxComment.newID;
         var submit = AjaxComment.getSubmitButton(form || AjaxComment.submitForm);
         var textarea = form ? form.querySelector(AjaxComment.textarea) : document.querySelector(AjaxComment.textarea);
-        var commentCount = document.querySelector('.comment-num .num');
-        var newComment = newCommentId ? document.getElementById('comment-' + newCommentId) : null;
+        var commentCount = document.querySelector('.comment-num .num')
+            || AjaxComment.ensureCommentCountNumber(document.querySelector('.comment-num'));
+        var newComment = insertedComment || (newCommentId ? document.getElementById('comment-' + newCommentId) : null);
         var submittedParentCoid = token ? String(token.parentCoid || '') : '';
         var submittedText = token ? String(token.text || '') : '';
         var currentParentCoid = AjaxComment.getCurrentReplyCoid();
@@ -1414,12 +1425,14 @@ var AjaxComment = {
         AjaxComment.bindClick();
         AjaxComment.applyThreadPanels();
         if (newComment) {
-            VOID_Ui.scrollToWithHeader('#comment-' + newCommentId, 0, {
-                behavior: 'smooth',
-                stabilize: true
-            });
+            if (newCommentId) {
+                VOID_Ui.scrollToWithHeader('#comment-' + newCommentId, 0, {
+                    behavior: 'smooth',
+                    stabilize: true
+                });
+            }
+            VOID_Content.highlight(newComment);
         }
-        VOID_Content.highlight();
         VOID.initEmoteContent();
     },
 
@@ -1429,7 +1442,7 @@ var AjaxComment = {
     },
 
     applySubmitResponse: function (response, html, form, token, generation) {
-        var parsed = AjaxComment.parseCommentResponse(html);
+        var parsed;
         var responseList;
         var newCommentId;
         var responseComment;
@@ -1437,6 +1450,12 @@ var AjaxComment = {
         var currentList;
 
         if (!AjaxComment.isCurrentSubmit(form, token, generation)) {
+            return;
+        }
+        try {
+            parsed = AjaxComment.parseCommentResponse(html);
+        } catch (error) {
+            AjaxComment.failSubmit(form, '');
             return;
         }
         if (!response.ok) {
@@ -1467,8 +1486,7 @@ var AjaxComment = {
             return;
         }
 
-        newComment = typeof document.importNode === 'function'
-            ? document.importNode(responseComment, true) : responseComment;
+        newComment = document.importNode(responseComment, true);
         newComment.style.opacity = '0';
         if (!token.parentCoid) {
             currentList = AjaxComment.ensureCommentList();
@@ -1484,8 +1502,11 @@ var AjaxComment = {
 
         AjaxComment.revealComment(newComment);
         VOID.alert('评论成功！');
-        AjaxComment.finish(form, token);
-        AjaxComment.newID = '';
+        try {
+            AjaxComment.finish(form, token, newComment);
+        } finally {
+            AjaxComment.newID = '';
+        }
     },
 
     submitComment: function (form) {
@@ -1552,11 +1573,10 @@ var AjaxComment = {
             }
             try {
                 AjaxComment.applySubmitResponse(result.response, result.html, form, token, generation);
-            } catch (error) {
-                AjaxComment.failSubmit(form, '');
+            } finally {
+                AjaxComment.releaseSubmit(token, generation);
             }
-            AjaxComment.releaseSubmit(token, generation);
-        }).catch(function (error) {
+        }, function (error) {
             if (!AjaxComment.isCurrentSubmit(form, token, generation)) {
                 AjaxComment.releaseSubmit(token, generation);
                 return;
@@ -1567,6 +1587,10 @@ var AjaxComment = {
                 AjaxComment.err(form);
             }
             AjaxComment.releaseSubmit(token, generation);
+        }).catch(function (error) {
+            if (typeof console !== 'undefined' && typeof console.error === 'function') {
+                console.error('Comment post-submit update failed:', error);
+            }
         });
         return false;
     },

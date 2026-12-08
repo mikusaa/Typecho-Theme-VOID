@@ -42,7 +42,7 @@ var VOID_Vote = {
             },
             credentials: 'same-origin',
             body: JSON.stringify({
-                'id': parseInt(id),
+                'id': parseInt(id, 10),
                 'type': type
             })
         };
@@ -78,15 +78,22 @@ var VOID_Vote = {
                 throw new Error('Invalid vote response');
             }
             if (data.code >= 200 && data.code < 400) {
+                var latestVoted = VOID_Util.getCookie(cookieName);
+                if (latestVoted == null) latestVoted = ',';
+                if (latestVoted.indexOf(',' + id + ',') === -1) {
+                    latestVoted += id + ',';
+                    VOID_Util.setCookie(cookieName, latestVoted, 3600 * 24 * 90);
+                }
                 item.classList.add('done');
-                voted += id + ',';
-                VOID_Util.setCookie(cookieName, voted, 3600 * 24 * 90);
             }
             switch (data.code) {
                 case 200:
                     var value = item.querySelector('.value');
                     if (value) {
-                        value.textContent = parseInt(value.textContent) + 1;
+                        var current = parseInt(value.textContent, 10);
+                        if (!isNaN(current)) {
+                            value.textContent = current + 1;
+                        }
                     }
                     break;
                 case 302:
@@ -117,16 +124,24 @@ var VOID_Vote = {
         return voted.indexOf(',' + id + ',') != -1;
     },
 
-    reload: function () {
+    reload: function (root) {
         // 高亮已记录的
-        var items = document.querySelectorAll('.vote-button');
+        var scope = root && typeof root.querySelectorAll === 'function' ? root : document;
+        var items = scope.querySelectorAll('.vote-button');
+        var cookieCache = {};
         for (var index = 0; index < items.length; index++) {
             var item = items[index];
             var type = item.getAttribute('data-type');
             var id = item.getAttribute('data-item-id');
             var table = item.getAttribute('data-table');
+            var cookieName = 'void_vote_' + table + '_' + type;
+            var voted;
 
-            if (VOID_Vote.checkVoted(type, id, table)) {
+            if (!Object.prototype.hasOwnProperty.call(cookieCache, cookieName)) {
+                voted = VOID_Util.getCookie(cookieName);
+                cookieCache[cookieName] = voted == null ? ',' : voted;
+            }
+            if (cookieCache[cookieName].indexOf(',' + id + ',') !== -1) {
                 item.classList.add('done');
             }
         }

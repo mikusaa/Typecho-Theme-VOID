@@ -5,27 +5,40 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
 
 class VOID_Content_Transform_Markdown
 {
+    private const CODE_FENCE_ALIASES = array(
+        '```objective-c' => '```objectivec',
+        '```c++' => '```cpp',
+        '```c#' => '```csharp',
+        '```f#' => '```fsharp',
+        '```F#' => '```Fsharp'
+    );
+
     public static function transform($text)
     {
         if (!is_string($text) || $text === '') {
             return $text;
         }
 
-        $pattern = '/\[links.*?\](.*?)\[\/links\]/s';
-        $text = preg_replace_callback($pattern, array(__CLASS__, 'flattenBoard'), $text);
+        if (strpos($text, '<div class="board-list link-list">') !== false) {
+            $text = preg_replace_callback(
+                '/<div class="board-list link-list">(.*?)<\/div>/s',
+                array(__CLASS__, 'flattenBoard'),
+                $text
+            );
+        }
 
-        $pattern = '/<div class="board-list link-list">(.*?)<\/div>/s';
-        $text = preg_replace_callback($pattern, array(__CLASS__, 'flattenBoard'), $text);
-
-        $pattern = '/\[links.*?\](.*?)\[\/links\]/s';
-        $text = preg_replace_callback($pattern, array(__CLASS__, 'renderBoard'), $text);
+        if (strpos($text, '[links') !== false) {
+            $text = preg_replace_callback(
+                '/\[links.*?\](.*?)\[\/links\]/s',
+                array(__CLASS__, 'renderBoard'),
+                $text
+            );
+        }
 
         // Typecho 只对 Markdown 内容调用该 Hook，且传入前已去掉 <!--markdown--> 标记。
-        $text = str_replace("```objective-c", "```objectivec", $text);
-        $text = str_replace("```c++", "```cpp", $text);
-        $text = str_replace("```c#", "```csharp", $text);
-        $text = str_replace("```f#", "```fsharp", $text);
-        $text = str_replace("```F#", "```Fsharp", $text);
+        if (strpos($text, '```') !== false) {
+            $text = strtr($text, self::CODE_FENCE_ALIASES);
+        }
 
         return Markdown::convert($text);
     }
@@ -38,11 +51,11 @@ class VOID_Content_Transform_Markdown
 
     public static function renderBoard($matches)
     {
-        $text = "\n\n<div class=\"board-list link-list\">%boards%</div>\n\n";
+        $body = str_replace(array("\r\n", "\r", "\n"), '', $matches[1]);
         $pattern = '/\[(.*?)\]\((.*?)\)\+\((.*?)\)/s';
-        $boards = trim(preg_replace_callback($pattern, array(__CLASS__, 'renderBoardItem'), $matches[1]));
+        $boards = trim(preg_replace_callback($pattern, array(__CLASS__, 'renderBoardItem'), $body));
 
-        return str_replace('%boards%', $boards, $text);
+        return "\n\n<div class=\"board-list link-list\">" . $boards . "</div>\n\n";
     }
 
     public static function renderBoardItem($matches)
@@ -53,10 +66,45 @@ class VOID_Content_Transform_Markdown
             . $thumb . '"></div><div class="board-title">' . $matches[1] . '</div></a>';
     }
 
+    private const RUBY_SKIP_TAGS = array(
+        'code' => true,
+        'pre' => true,
+        'kbd' => true,
+        'samp' => true,
+        'var' => true
+    );
+
     public static function parseRuby($string)
     {
-        $pattern = '/\{\{(.+?):(.+?)\}\}/us';
-        $replacement = '<ruby>$1<rp>(</rp><rt>$2</rt><rp>)</rp></ruby>';
-        return preg_replace($pattern, $replacement, $string);
+        if (!is_string($string) || strpos($string, '{{') === false) {
+            return $string;
+        }
+
+        return VOID_Content_HtmlScanner::scan(
+            $string,
+            static fn ($text) => self::replaceRubyInText($text),
+            static function ($tag, $tagInfo, $source, $tagStart, $tagEnd) {
+                if (null !== $tagInfo && !$tagInfo['closing'] && !$tagInfo['selfClosing']
+                    && isset(self::RUBY_SKIP_TAGS[$tagInfo['name']])) {
+                    $closing = VOID_Content_HtmlScanner::findClosingElement($source, $tagInfo['name'], $tagEnd + 1);
+                    $end = null === $closing ? strlen($source) : $closing[1] + 1;
+                    return array(substr($source, $tagStart, $end - $tagStart), $end);
+                }
+                return null;
+            }
+        );
+    }
+
+    private static function replaceRubyInText($text)
+    {
+        if ($text === '' || strpos($text, '{{') === false) {
+            return $text;
+        }
+
+        return preg_replace(
+            '/\{\{([^{}\r\n:]+):([^{}\r\n]+)\}\}/u',
+            '<ruby>$1<rp>(</rp><rt>$2</rt><rp>)</rp></ruby>',
+            $text
+        );
     }
 }

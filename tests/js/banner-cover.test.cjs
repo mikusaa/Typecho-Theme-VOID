@@ -16,7 +16,7 @@ const fieldsSource = readEditorModule('fields');
 const bootstrapSource = readEditorModule('bootstrap');
 const editorAdminCssSource = fs.readFileSync(path.resolve(__dirname, '../../assets/editor-admin.css'), 'utf8');
 const headerSource = readHeaderSource();
-const cardCoverSource = readHeaderModule('card-cover');
+const cardCoverSource = [readHeaderModule('util'), readHeaderModule('card-cover')].join('\n');
 const mainSource = readVoidSource();
 const indexCssSource = fs.readFileSync(path.resolve(__dirname, '../../assets/parts/_index.scss'), 'utf8');
 const functionsSource = fs.readFileSync(path.resolve(__dirname, '../../functions.php'), 'utf8');
@@ -384,6 +384,37 @@ test('destroying banner metadata collection cancels pending asynchronous work', 
     assert.equal(fixture.meta.value, '');
 });
 
+test('change on blur does not cancel or restart an active probe for the same source', () => {
+    const source = 'https://example.test/same.jpg';
+    const fixture = loadBannerMeta();
+    fixture.api.init();
+
+    fixture.banner.value = source;
+    fixture.banner.trigger('input');
+    assert.equal(fixture.pendingTimers().length, 1);
+
+    // Blur while debounce timer is pending keeps the same timer instead of restarting.
+    fixture.banner.trigger('change');
+    assert.equal(fixture.pendingTimers().length, 1);
+
+    fixture.flushTimers();
+    assert.equal(fixture.images.length, 1);
+
+    // Blur while Image probe is in flight must not abort or start a duplicate Image probe.
+    fixture.banner.trigger('change');
+    assert.equal(fixture.pendingTimers().length, 0);
+    assert.equal(fixture.images.length, 1);
+    assert.equal(typeof fixture.images[0].onload, 'function');
+
+    fixture.resolveImage(0, 1440, 810);
+    assert.deepEqual(JSON.parse(fixture.meta.value), {
+        version: 1,
+        source,
+        width: 1440,
+        height: 810
+    });
+});
+
 test('banner dimension probing does not depend on the card preview', () => {
     assert.match(bannerMetaSource, /new window\.Image\(\)/);
     assert.match(bannerMetaSource, /window\.setTimeout/);
@@ -608,10 +639,12 @@ test('templates and lifecycles expose the decoded card cover contract', () => {
     assert.match(cardCoverSource, /document\.addEventListener\('load', VOID_CardCover\.handleLoad, true\)/);
     assert.match(cardCoverSource, /document\.addEventListener\('error', VOID_CardCover\.handleError, true\)/);
     assert.match(cardCoverSource, /document\.documentElement\.classList\.add\('void-card-cover-transition'\)/);
-    assert.equal(
-        (mainSource.match(/VOID_CardCover\.init\(document\.getElementById\('pjax-container'\)\);[\s\S]*?VOID_Ui\.MasonryCtrler\.init\(\);/g) || []).length,
-        2
+    assert.match(
+        mainSource,
+        /initPageContent: function[\s\S]*?VOID_CardCover\.init\(container\);[\s\S]*?VOID_Ui\.MasonryCtrler\.init\(\);/
     );
+    assert.match(mainSource, /init: function \(\) \{[\s\S]*?this\.initPageContent\(\{ isPjax: false \}\);/);
+    assert.match(mainSource, /afterPjax: function \(\) \{[\s\S]*?this\.initPageContent\(\{ isPjax: true \}\);/);
     assert.match(indexCssSource, /html\.void-card-cover-transition[\s\S]*?img\[data-void-card-cover\]/);
     assert.match(indexCssSource, /\.banner\{[\s\S]*?background: #eeeff1;/);
     assert.match(indexCssSource, /\.style-2[\s\S]*?background-color: #12121c!important/);
@@ -629,6 +662,6 @@ test('compiled card cover CSS fades over 0.5s and fails open', () => {
     assert.match(css, /html\.void-card-cover-transition section#index-list \.banner img\[data-void-card-cover\] \{\s*opacity: 0;/);
     assert.match(css, /img\[data-void-card-cover\]\.loaded \{\s*opacity: 1;\s*transition: opacity 0\.5s cubic-bezier\(0\.25, 0\.46, 0\.45, 0\.94\);/);
     assert.match(css, /img\[data-void-card-cover\]\.error \{\s*opacity: 1;\s*transition: none;/);
-    assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?section#index-list\.float-up \{\s*animation: none;/);
+    assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.float-up[\s\S]*?animation: none;/);
     assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?img\[data-void-card-cover\] \{\s*transition: none;/);
 });

@@ -250,16 +250,24 @@
             return;
         }
 
-        navigator.serviceWorker.register(serviceWorkerUri).then(function(registration) {
-            rememberRegistration(registration, serviceWorkerUri);
-            if (navigator.serviceWorker.controller) {
-                console.log('Service worker is registered and is controlling.');
-            } else {
-                console.log('Please reload this page to allow the service worker to handle network operations.');
-            }
-        }).catch(function(error) {
-            console.log('Service Worker registration failed: ', error);
-        });
+        function registerServiceWorker() {
+            navigator.serviceWorker.register(serviceWorkerUri).then(function(registration) {
+                rememberRegistration(registration, serviceWorkerUri);
+                if (navigator.serviceWorker.controller) {
+                    console.log('Service worker is registered and is controlling.');
+                } else {
+                    console.log('Please reload this page to allow the service worker to handle network operations.');
+                }
+            }).catch(function(error) {
+                console.log('Service Worker registration failed: ', error);
+            });
+        }
+
+        if (document.readyState && document.readyState !== 'complete' && typeof window.addEventListener === 'function') {
+            window.addEventListener('load', registerServiceWorker, { once: true });
+        } else {
+            registerServiceWorker();
+        }
         return;
     }
 

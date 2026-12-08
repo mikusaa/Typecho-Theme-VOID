@@ -488,31 +488,6 @@
                 >.comment-children.comment-thread-panel{
                     margin-left: calc(46px + 2px);
                 }
-                >.comment-children.comment-thread-panel > .comment-list{
-                    padding-left: 0;
-                }
-                >.comment-children.comment-thread-panel > .comment-list > .comment-body.comment-thread-item .comment-meta,
-                >.comment-children.comment-thread-panel > .comment-list > .comment-body.comment-thread-item .comment-content,
-                >.comment-children.comment-thread-panel > .comment-list > .comment-body.comment-thread-item .comment-actions{
-                    margin-left: calc(38px + 10px);
-                }
-                >.comment-children.comment-thread-panel > .comment-list > .comment-body.comment-thread-item .comment-meta .comment-avatar{
-                    left: calc(-38px - 10px);
-                    .avatar{
-                        width: 38px;
-                        height: 38px;
-                    }
-                    &.star::after{
-                        top: 22px;
-                    }
-                }
-                >.comment-children.comment-thread-panel > .comment-list > .comment-body.comment-thread-item .comment-content{
-                    max-width: calc(100% - 38px - 10px);
-                }
-                >.comment-children.comment-thread-panel > .comment-list > .comment-thread-footer{
-                    margin-left: calc(38px + 10px);
-                    padding-left: 0;
-                }
             }
         }
     }
@@ -526,11 +501,5 @@ html.void-anchor-scrolling {
     #comments,
     .comment-thread-panel {
         overflow-anchor: none;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    #comments.float-up {
-        animation: none;
     }
 }

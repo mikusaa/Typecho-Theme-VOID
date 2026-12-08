@@ -6,21 +6,14 @@ function VOID_onReady(callback) {
     }
 }
 
-function updateVoidRuntime() {
-    var uptime = document.getElementById('uptime');
-    if (!uptime) {
-        return;
-    }
-
-    var times = new Date().getTime() - Date.parse(VOIDConfig.buildTime);
-    times = Math.floor(times / 1000); // convert total milliseconds into total seconds
-    var days = Math.floor(times / (60 * 60 * 24)); //separate days
-    times %= 60 * 60 * 24; //subtract entire days
-    var hours = Math.floor(times / (60 * 60)); //separate hours
-    times %= 60 * 60; //subtract entire hours
-    var minutes = Math.floor(times / 60); //separate minutes
-    times %= 60; //subtract entire minutes
-    var seconds = Math.floor(times / 1); // remainder is seconds
+function updateVoidRuntime(uptime, buildTimestamp) {
+    var seconds = Math.floor((new Date().getTime() - buildTimestamp) / 1000);
+    var days = Math.floor(seconds / 86400);
+    seconds %= 86400;
+    var hours = Math.floor(seconds / 3600);
+    seconds %= 3600;
+    var minutes = Math.floor(seconds / 60);
+    seconds %= 60;
     uptime.textContent = days + ' 天 ' + hours + ' 小时 ' + minutes + ' 分 ' + seconds + ' 秒 ';
 }
 
@@ -50,11 +43,13 @@ function copyToClipboard(text) {
 
 function createClipboardButton() {
     var namespace = 'http://www.w3.org/2000/svg';
-    var button = document.createElement('div');
+    var button = document.createElement('button');
     var icon = document.createElementNS(namespace, 'svg');
     var path = document.createElementNS(namespace, 'path');
 
+    button.type = 'button';
     button.className = 'clipboard';
+    button.setAttribute('aria-label', '复制代码');
     button.setAttribute('title', '复制代码');
     icon.setAttribute('aria-hidden', 'true');
     icon.setAttribute('role', 'img');
@@ -89,9 +84,7 @@ function bindClipboard() {
 
     clipboardClickBound = true;
     document.body.addEventListener('click', function (event) {
-        var target = event.target;
-        var button = target && typeof target.closest === 'function'
-            ? target.closest('.clipboard') : null;
+        var button = event.target && event.target.closest ? event.target.closest('.clipboard') : null;
         if (!button || !document.body.contains(button)) {
             return;
         }
@@ -118,7 +111,17 @@ function bindClipboard() {
         VOID.init();
         loadClipboard();
         bindClipboard();
-    });
 
-    window.setInterval(updateVoidRuntime, 1000);
+        var uptime = document.getElementById('uptime');
+        var buildTimestamp = uptime && VOIDConfig && VOIDConfig.buildTime
+            ? Date.parse(VOIDConfig.buildTime) : NaN;
+        if (uptime && !isNaN(buildTimestamp)) {
+            updateVoidRuntime(uptime, buildTimestamp);
+            window.setInterval(function () {
+                if (!document.hidden) {
+                    updateVoidRuntime(uptime, buildTimestamp);
+                }
+            }, 1000);
+        }
+    });
 })();

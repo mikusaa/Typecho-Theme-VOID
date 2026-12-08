@@ -184,9 +184,36 @@ test('mobile and hidden footer states reset the desktop overlap', () => {
     assert.equal(hiddenFooter.properties.get('--void-footer-overlap'), '0px');
 });
 
+test('controller skips panel height and base gap reads while footer is below viewport', () => {
+    const environment = createEnvironment({ footerTop: 950, viewportHeight: 800 });
+    let offsetHeightReads = 0;
+    let baseGapReads = 0;
+
+    Object.defineProperty(environment.panel, 'offsetHeight', {
+        get() {
+            offsetHeightReads += 1;
+            return 160;
+        }
+    });
+    const origGetBaseGap = environment.controller.getBaseGap.bind(environment.controller);
+    environment.controller.getBaseGap = () => {
+        baseGapReads += 1;
+        return origGetBaseGap();
+    };
+
+    environment.controller.update();
+    assert.equal(environment.properties.get('--void-footer-overlap'), '0px');
+    assert.equal(offsetHeightReads, 0);
+    assert.equal(baseGapReads, 0);
+});
+
 test('VOID lifecycle initializes and refreshes the controller panel', () => {
     const source = readVoidSource();
 
-    assert.match(source, /VOID_Content\.parseTOC\(\);\s*if \(typeof VOID_ControllerPanel[^}]*VOID_ControllerPanel\.init\(\);/);
-    assert.match(source, /VOID_Content\.parseTOC\(\);\s*if \(typeof VOID_ControllerPanel[^}]*VOID_ControllerPanel\.refresh\(\);/);
+    assert.match(
+        source,
+        /VOID_Content\.parseTOC\(\);\s*if \(typeof VOID_ControllerPanel !== 'undefined'\) \{[\s\S]*?VOID_ControllerPanel\.refresh\(\);[\s\S]*?VOID_ControllerPanel\.init\(\);/
+    );
+    assert.match(source, /init: function \(\) \{[\s\S]*?this\.initPageContent\(\{ isPjax: false \}\);/);
+    assert.match(source, /afterPjax: function \(\) \{[\s\S]*?this\.initPageContent\(\{ isPjax: true \}\);/);
 });

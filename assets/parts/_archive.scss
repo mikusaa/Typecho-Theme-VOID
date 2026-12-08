@@ -54,12 +54,8 @@ section#archive-list{
     }
     a.toggle-archive{
         font-size: 0.9rem;
-        display: block;
         background: #eee;
         font-weight: 400;
-        .theme-dark &{
-            background: $td-bgColor-dark;
-        }
         display: inline-block;
         line-height: 1;
         border: none!important;
@@ -67,7 +63,8 @@ section#archive-list{
         padding: 0.3rem;
         width: 1.5rem;
         text-align: center;
-        transition: 0.3s $animationTimingFunc all;
+        transition: 0.3s $animationTimingFunc color,
+                    0.3s $animationTimingFunc background-color;
         color: $textColor;
         .theme-dark &{
             background: $td-bgColor-dark;

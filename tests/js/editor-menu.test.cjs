@@ -334,14 +334,22 @@ test('creates one VOID entry with the fixed menu order and one emote host', () =
 
 test('inserts the existing photos template and all Alert types from the menu', () => {
     const environment = createEnvironment();
+    delete environment.window.jQuery;
     environment.menu.init();
     const items = menuItems(environment.document);
+    let photoInputEvents = 0;
+
+    environment.field.addEventListener('input', (event) => {
+        assert.equal(event.bubbles, true);
+        photoInputEvents++;
+    });
 
     environment.field.value = '正文';
     environment.field.selectionStart = 2;
     environment.field.selectionEnd = 2;
     items[0].click();
     assert.equal(environment.field.value, '正文\n\n[photos]\n\n[/photos]\n\n');
+    assert.equal(photoInputEvents, 1, 'insertPhotos dispatches native bubbling input event without jQuery');
 
     for (let index = 3; index < items.length; index++) {
         const type = items[index].getAttribute('data-alert-type');
@@ -517,6 +525,7 @@ test('switches the VOID trigger between the menu and emote picker', () => {
     assert.equal(trigger.getAttribute('aria-haspopup'), 'dialog');
     assert.equal(trigger.getAttribute('aria-controls'), controller.picker.panel.id);
     assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    assert.equal(trigger.getAttribute('aria-label'), '切换至 VOID 扩展菜单');
     assert.equal(environment.document.activeElement, controller.picker.closeButton);
 
     trigger.click();

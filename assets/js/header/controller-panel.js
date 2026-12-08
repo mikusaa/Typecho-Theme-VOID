@@ -7,10 +7,7 @@ VOID_ControllerPanel = {
     resizeObserver: null,
 
     isDesktop: function () {
-        if (typeof window.matchMedia === 'function') {
-            return window.matchMedia('(min-width: 768px)').matches;
-        }
-        return (window.innerWidth || document.documentElement.clientWidth || 0) >= 768;
+        return window.matchMedia('(min-width: 768px)').matches;
     },
 
     getViewportHeight: function () {
@@ -18,9 +15,7 @@ VOID_ControllerPanel = {
     },
 
     getBaseGap: function () {
-        var rootStyle = typeof window.getComputedStyle === 'function'
-            ? window.getComputedStyle(document.documentElement)
-            : null;
+        var rootStyle = window.getComputedStyle(document.documentElement);
         var rootFontSize = rootStyle ? parseFloat(rootStyle.fontSize) : 16;
 
         if (!isFinite(rootFontSize) || rootFontSize <= 0) {
@@ -40,10 +35,7 @@ VOID_ControllerPanel = {
         var root = document.documentElement;
         var rounded = Math.max(0, Math.round(overlap));
 
-        if (!root || !root.style || typeof root.style.setProperty !== 'function') {
-            return;
-        }
-        if (this.lastOverlap === rounded) {
+        if (!root || this.lastOverlap === rounded) {
             return;
         }
         root.style.setProperty(this.cssProperty, rounded + 'px');
@@ -54,17 +46,19 @@ VOID_ControllerPanel = {
         var footer;
         var footerRect;
         var panel;
+        var viewportHeight;
         var overlap = 0;
 
         if (this.isDesktop()) {
             footer = document.querySelector('body>footer');
             panel = document.getElementById('ctrler-panel');
             if (footer && panel) {
+                viewportHeight = this.getViewportHeight();
                 footerRect = footer.getBoundingClientRect();
-                if (footerRect && footerRect.height > 0) {
+                if (footerRect && footerRect.height > 0 && footerRect.top < viewportHeight) {
                     overlap = this.calculateOverlap(
                         footerRect.top,
-                        this.getViewportHeight(),
+                        viewportHeight,
                         panel.offsetHeight || 0,
                         this.getBaseGap()
                     );
@@ -78,10 +72,6 @@ VOID_ControllerPanel = {
         var self = this;
 
         if (this.frame !== null) {
-            return;
-        }
-        if (typeof window.requestAnimationFrame !== 'function') {
-            this.update();
             return;
         }
         this.frame = window.requestAnimationFrame(function () {
@@ -98,11 +88,7 @@ VOID_ControllerPanel = {
 
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
-        }
-        if (typeof window.ResizeObserver !== 'function') {
-            return;
-        }
-        if (!this.resizeObserver) {
+        } else {
             this.resizeObserver = new window.ResizeObserver(function () {
                 self.schedule();
             });
@@ -158,10 +144,10 @@ VOID_ControllerPanel = {
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
         }
-        if (this.frame !== null && typeof window.cancelAnimationFrame === 'function') {
+        if (this.frame !== null) {
             window.cancelAnimationFrame(this.frame);
         }
-        if (root && root.style && typeof root.style.removeProperty === 'function') {
+        if (root) {
             root.style.removeProperty(this.cssProperty);
         }
         this.eventHandler = null;

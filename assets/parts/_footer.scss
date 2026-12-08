@@ -19,12 +19,10 @@ footer{
             }
             &,& *{
                 color: #ddd;
-                .theme-dark &{
-                    *{
-                        color: $td-textColor;
-                    }
-                }
                 font-weight: 300;
+                .theme-dark &{
+                    color: $td-textColor;
+                }
             }
             p{
                 line-height: 1.5;

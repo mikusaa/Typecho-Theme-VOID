@@ -11,40 +11,20 @@ class VOID_Content_Transform_Images
             return $content;
         }
 
-        $result = '';
-        $offset = 0;
-        $length = strlen($content);
-        $protectedTags = array();
-
-        while ($offset < $length) {
-            $tagStart = strpos($content, '<', $offset);
-            if (false === $tagStart) {
-                $result .= substr($content, $offset);
-                break;
-            }
-
-            $result .= substr($content, $offset, $tagStart - $offset);
-            $tagEnd = VOID_Content_HtmlScanner::findTokenEnd($content, $tagStart);
-            if (null === $tagEnd) {
-                $result .= '<';
-                $offset = $tagStart + 1;
-                continue;
-            }
-
-            $tag = substr($content, $tagStart, $tagEnd - $tagStart + 1);
-            if (empty($protectedTags)
-                && preg_match('/\A<\s*img\b/i', $tag)
-                && !VOID_Content_HtmlScanner::hasAttribute($tag, 'data-void-image-content')) {
-                $result .= self::renderContentImage($tag, $feedMode, $galleryMode, $settings);
-            } else {
-                $result .= $tag;
-            }
-
-            VOID_Content_HtmlScanner::updateProtectedTags($tag, $protectedTags);
-            $offset = $tagEnd + 1;
-        }
-
-        return $result;
+        return VOID_Content_HtmlScanner::scan(
+            $content,
+            null,
+            static function ($tag, $tagInfo, $source, $tagStart, $tagEnd, $protected) use ($feedMode, $galleryMode, $settings) {
+                if (!$protected && null !== $tagInfo && !$tagInfo['closing'] && $tagInfo['name'] === 'img') {
+                    $attributes = VOID_Content_HtmlScanner::parseAttributes($tag);
+                    if (!array_key_exists('data-void-image-content', $attributes)) {
+                        return self::renderContentImage($tag, $attributes, $feedMode, $galleryMode, $settings);
+                    }
+                }
+                return null;
+            },
+            true
+        );
     }
 
     public static function getBannerDimensions($banner, $bannerMeta = null)
@@ -80,7 +60,9 @@ class VOID_Content_Transform_Images
 
     private static function getDimensions($src)
     {
-        if (!is_string($src) || trim($src) === '') {
+        if (!is_string($src)
+            || strpos($src, 'vwid=') === false
+            || strpos($src, 'vhei=') === false) {
             return null;
         }
 
@@ -108,30 +90,34 @@ class VOID_Content_Transform_Images
 
         $widthText = (string) $parameters['vwid'];
         $heightText = (string) $parameters['vhei'];
-        if (!preg_match('/^[1-9][0-9]*$/D', $widthText)
-            || !preg_match('/^[1-9][0-9]*$/D', $heightText)) {
+        if (!preg_match('/^[1-9][0-9]{0,5}$/D', $widthText)
+            || !preg_match('/^[1-9][0-9]{0,5}$/D', $heightText)) {
             return null;
         }
 
-        $range = array('options' => array('min_range' => 1, 'max_range' => 100000));
-        $width = filter_var($widthText, FILTER_VALIDATE_INT, $range);
-        $height = filter_var($heightText, FILTER_VALIDATE_INT, $range);
-        if (false === $width || false === $height) {
+        $width = (int) $widthText;
+        $height = (int) $heightText;
+        if ($width > 100000 || $height > 100000) {
             return null;
         }
 
-        return array((int) $width, (int) $height);
+        return array($width, $height);
     }
 
-    private static function renderContentImage($tag, $feedMode, $galleryMode, $settings)
+    private static function renderContentImage($tag, $attributes, $feedMode, $galleryMode, $settings)
     {
-        $srcOriginal = VOID_Content_HtmlScanner::getAttribute($tag, 'src');
-        if (!is_string($srcOriginal) || $srcOriginal === '') {
+        if (!isset($attributes['src'])) {
             return $tag;
         }
 
-        $alt = VOID_Content_HtmlScanner::getAttribute($tag, 'alt');
-        $alt = null === $alt ? '' : $alt;
+        $srcOriginal = html_entity_decode($attributes['src'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if ($srcOriginal === '') {
+            return $tag;
+        }
+
+        $alt = isset($attributes['alt'])
+            ? html_entity_decode($attributes['alt'], ENT_QUOTES | ENT_HTML5, 'UTF-8')
+            : '';
         $displayDimensions = self::getDimensions($srcOriginal);
         $dimensionAttributes = '';
         $figureAttributes = '';

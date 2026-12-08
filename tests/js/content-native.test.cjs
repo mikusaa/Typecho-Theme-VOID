@@ -3,8 +3,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { readHeaderModule } = require('./helpers/header-source.cjs');
 const { readVoidModule } = require('./helpers/void-source.cjs');
 
+const utilSource = readHeaderModule('util');
 const themeSource = readVoidModule('content');
 const hyphenSource = fs.readFileSync(
     path.resolve(__dirname, '../../assets/libs/hyphen/hyphen.js'),
@@ -176,7 +178,7 @@ function loadContent(document, overrides = {}) {
     window.window = window;
 
     assert.notEqual(start, -1, 'VOID_Content should exist');
-    vm.runInNewContext(themeSource.slice(start), context);
+    vm.runInNewContext([utilSource, themeSource.slice(start)].join('\n'), context);
     return { content: context.VOID_Content, window };
 }
 
@@ -429,6 +431,20 @@ test('littlefoot reference and active state cleanup uses DOM elements directly',
     content.setLittlefootActiveState(button, true);
     content.clearLittlefootActiveState();
     assert.equal(activeHost.classList.contains('littlefoot--active'), false);
+
+    let unmountCount = 0;
+    content.bridgeLittlefootBacklinks();
+    content.setLittlefootActiveState(button, true);
+    content.littlefootInstance = {
+        unmount() {
+            unmountCount += 1;
+        }
+    };
+    content.destroyBigfoot();
+    assert.equal(unmountCount, 1);
+    assert.equal(content.littlefootInstance, null);
+    assert.equal(printReference.id, 'fn:1');
+    assert.equal(activeHost.classList.contains('littlefoot--active'), false);
 });
 
 test('Hypher exposes a DOM-element entry point and keeps nested nodes untouched', () => {
@@ -449,20 +465,27 @@ test('Hypher exposes a DOM-element entry point and keeps nested nodes untouched'
     assert.equal(nestedText.nodeValue, 'extraordinary hyphenation');
 });
 
-test('content hyphenation skips alerts, fallback markers, and TeX before using Hypher', () => {
+test('content hyphenation skips alerts, fallback markers, and TeX while hyphenating currency prose', () => {
     const document = new FakeDocument();
     const prose = document.createElement('p');
+    const currency = document.createElement('p');
     const alert = document.createElement('p');
     const fallback = document.createElement('p');
     const tex = document.createElement('blockquote');
+    const inlineMath = document.createElement('p');
     const hyphenated = [];
 
     prose.textContent = 'Extraordinary prose';
+    currency.textContent = 'The price is $50 for this extraordinary item.';
     alert.textContent = 'Alert prose';
     alert.closestMatches.set('.void-alert', alert);
     fallback.textContent = '[!NOTE] fallback';
     tex.textContent = '\\begin{align} x \\end{align}';
-    document.setQuery('div.articleBody p, div.articleBody blockquote', [prose, alert, fallback, tex]);
+    inlineMath.textContent = 'Formula $x + y$ inside paragraph';
+    document.setQuery(
+        'div.articleBody p, div.articleBody blockquote',
+        [prose, currency, alert, fallback, tex, inlineMath]
+    );
 
     const { content } = loadContent(document, {
         window: {
@@ -475,9 +498,11 @@ test('content hyphenation skips alerts, fallback markers, and TeX before using H
     });
     content.hyphenate();
 
-    assert.equal(hyphenated.length, 1);
+    assert.equal(hyphenated.length, 2);
     assert.equal(hyphenated[0].element, prose);
     assert.equal(hyphenated[0].language, 'en-us');
+    assert.equal(hyphenated[1].element, currency);
+    assert.equal(hyphenated[1].language, 'en-us');
 });
 
 test('pangu marks footnote anchors and spaces paragraphs without jQuery', () => {
@@ -509,4 +534,61 @@ test('pangu marks footnote anchors and spaces paragraphs without jQuery', () => 
     assert.equal(footnoteSup.classList.contains('no-pangu-spacing'), true);
     assert.equal(regularLink.classList.contains('no-pangu-spacing'), false);
     assert.deepEqual(spaced, [firstParagraph, secondParagraph]);
+});
+
+test('highlight, parseUrl, and pangu support scoped roots without re-scanning the document', () => {
+    const document = new FakeDocument();
+    const scopedCode = document.createElement('code');
+    const scopedLink = document.createElement('a');
+    const scopedParagraph = document.createElement('p');
+    const scopedFootnote = document.createElement('a');
+    const prismCalls = [];
+    const bindCalls = [];
+    const spaced = [];
+
+    scopedLink.protocol = 'https:';
+    scopedLink.hostname = 'outside.example.test';
+    scopedFootnote.setAttribute('href', '#fn:2');
+
+    const scope = {
+        matches() {
+            return false;
+        },
+        querySelectorAll(selector) {
+            if (selector === '.yue pre code') return [scopedCode];
+            if (selector === 'a:not([href^="#"]):not(.post-like):not(.void-image-link)') return [scopedLink];
+            if (selector === 'a:not([target="_blank"]):not([no-pjax])') return [];
+            if (selector === 'a[href*="#"]') return [scopedFootnote];
+            if (selector === 'p') return [scopedParagraph];
+            return [];
+        }
+    };
+
+    const { content } = loadContent(document, {
+        Prism: {
+            highlightAll() { prismCalls.push('all'); },
+            highlightAllUnder(root) { prismCalls.push(root); }
+        },
+        VOIDConfig: { PJAX: true },
+        pangu: {
+            spacingNode(node) { spaced.push(node); }
+        },
+        window: {
+            VoidPjax: {
+                bind() { bindCalls.push('bind'); }
+            }
+        }
+    });
+
+    content.highlight(scope);
+    assert.equal(scopedCode.getAttribute('class'), 'language-none');
+    assert.deepEqual(prismCalls, [scope]);
+
+    content.parseUrl(scope);
+    assert.equal(scopedLink.getAttribute('target'), '_blank');
+    assert.equal(bindCalls.length, 0, 'scoped parseUrl must not re-bind VoidPjax');
+
+    content.pangu(scope);
+    assert.equal(scopedFootnote.classList.contains('no-pangu-spacing'), true);
+    assert.deepEqual(spaced, [scopedParagraph]);
 });

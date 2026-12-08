@@ -3,6 +3,8 @@ var VOID_PhotoSets = {
     generation: 0,
     imageBindings: [],
     setBindings: [],
+    resizeHandler: null,
+    resizeRaf: null,
     dragThreshold: 6,
 
     classifyLayout: function (count) {
@@ -10,10 +12,6 @@ var VOID_PhotoSets = {
             return 'pair';
         }
         return count >= 3 ? 'strip' : 'single';
-    },
-
-    isReducedMotion: function () {
-        return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     },
 
     resolveDimensions: function (figure, image) {
@@ -48,6 +46,12 @@ var VOID_PhotoSets = {
 
         dimensions = this.resolveDimensions(figure, image);
         if (dimensions) {
+            if (dimensions.source === 'semantic'
+                && figure.style.getPropertyValue('--void-image-ratio')
+                && image.getAttribute('width')
+                && image.getAttribute('height')) {
+                return;
+            }
             VOID_Content.applyFigureSize(figure, dimensions.width, dimensions.height);
             return;
         }
@@ -60,7 +64,7 @@ var VOID_PhotoSets = {
                 if (generation !== self.generation || !self.root) {
                     return;
                 }
-                if (self.root.contains && !self.root.contains(figure)) {
+                if (!self.root.contains(figure)) {
                     return;
                 }
 
@@ -77,30 +81,20 @@ var VOID_PhotoSets = {
     },
 
     closestImageItem: function (target, set) {
-        while (target && target !== set) {
-            if (target.getAttribute && target.hasAttribute('data-void-image-item')) {
-                return target;
-            }
-            target = target.parentNode;
-        }
-        return null;
+        var item = target && target.closest ? target.closest('[data-void-image-item]') : null;
+        return item && item !== set && set.contains(item) ? item : null;
     },
 
     closestImageLink: function (target, set) {
-        while (target && target !== set) {
-            if (target.getAttribute && target.hasAttribute('data-void-image-zoom')) {
-                return target;
-            }
-            target = target.parentNode;
-        }
-        return null;
+        var link = target && target.closest ? target.closest('[data-void-image-zoom]') : null;
+        return link && link !== set && set.contains(link) ? link : null;
     },
 
     ensureItemVisible: function (set, item) {
         var setRect = set.getBoundingClientRect();
         var itemRect = item.getBoundingClientRect();
         var nextLeft = null;
-        var behavior = this.isReducedMotion() ? 'auto' : 'smooth';
+        var behavior = VOID_Util.prefersReducedMotion() ? 'auto' : 'smooth';
 
         if (itemRect.left < setRect.left) {
             nextLeft = Math.max(0, set.scrollLeft - (setRect.left - itemRect.left) - 20);
@@ -124,7 +118,7 @@ var VOID_PhotoSets = {
     },
 
     getScrollPadding: function (set) {
-        var style = window.getComputedStyle && window.getComputedStyle(set);
+        var style = window.getComputedStyle(set);
         var padding = style ? parseFloat(style.paddingLeft) : NaN;
 
         return padding >= 0 && isFinite(padding) ? padding : 20;
@@ -150,7 +144,7 @@ var VOID_PhotoSets = {
             return button;
         };
 
-        if (!parent || typeof parent.insertBefore !== 'function' || typeof document.createElement !== 'function') {
+        if (!parent) {
             return null;
         }
 
@@ -186,33 +180,87 @@ var VOID_PhotoSets = {
         };
     },
 
-    updateStripControls: function (record) {
-        var set = record && record.set;
+    updateStripControls: function (records) {
+        var list = Array.isArray(records) ? records : (records ? [records] : []);
+        var updates = [];
+        var index;
+        var record;
+        var set;
         var maxScroll;
         var scrollLeft;
         var hasOverflow;
-        var atStart;
-        var atEnd;
+        var hidePrev;
+        var hideNext;
+        var stateKey;
 
-        if (!set || !record.previousButton || !record.nextButton) {
+        for (index = 0; index < list.length; index++) {
+            record = list[index];
+            set = record && record.set;
+            if (!set || !record.previousButton || !record.nextButton) {
+                continue;
+            }
+            maxScroll = Math.max(0, (parseFloat(set.scrollWidth) || 0) - (parseFloat(set.clientWidth) || 0));
+            scrollLeft = Math.max(0, parseFloat(set.scrollLeft) || 0);
+            hasOverflow = maxScroll > 1;
+            hidePrev = !hasOverflow || scrollLeft <= 1;
+            hideNext = !hasOverflow || scrollLeft >= maxScroll - 1;
+            stateKey = (hasOverflow ? 4 : 0) | (hidePrev ? 2 : 0) | (hideNext ? 1 : 0);
+            if (record.lastStateKey !== stateKey) {
+                updates.push({
+                    record: record,
+                    hasOverflow: hasOverflow,
+                    hidePrev: hidePrev,
+                    hideNext: hideNext,
+                    stateKey: stateKey
+                });
+            }
+        }
+
+        for (index = 0; index < updates.length; index++) {
+            record = updates[index].record;
+            record.lastStateKey = updates[index].stateKey;
+            record.previousButton.hidden = updates[index].hidePrev;
+            record.previousButton.disabled = updates[index].hidePrev;
+            record.nextButton.hidden = updates[index].hideNext;
+            record.nextButton.disabled = updates[index].hideNext;
+            record.frame.classList[updates[index].hasOverflow ? 'add' : 'remove']('is-overflowing');
+        }
+    },
+
+    scheduleStripUpdate: function (record) {
+        var self = this;
+        var generation = this.generation;
+
+        if (!record || record.updateRaf !== null) {
             return;
         }
+        record.updateRaf = window.requestAnimationFrame(function () {
+            record.updateRaf = null;
+            if (generation === self.generation) {
+                self.updateStripControls(record);
+            }
+        });
+    },
 
-        maxScroll = Math.max(0, (parseFloat(set.scrollWidth) || 0) - (parseFloat(set.clientWidth) || 0));
-        scrollLeft = Math.max(0, parseFloat(set.scrollLeft) || 0);
-        hasOverflow = maxScroll > 1;
-        atStart = scrollLeft <= 1;
-        atEnd = scrollLeft >= maxScroll - 1;
+    bindResizeHandler: function () {
+        var self = this;
+        var generation = this.generation;
 
-        record.previousButton.hidden = !hasOverflow || atStart;
-        record.nextButton.hidden = !hasOverflow || atEnd;
-        record.previousButton.disabled = !hasOverflow || atStart;
-        record.nextButton.disabled = !hasOverflow || atEnd;
-        if (hasOverflow) {
-            record.frame.classList.add('is-overflowing');
-        } else {
-            record.frame.classList.remove('is-overflowing');
+        if (this.resizeHandler || !this.setBindings.length) {
+            return;
         }
+        this.resizeHandler = function () {
+            if (generation !== self.generation || self.resizeRaf !== null) {
+                return;
+            }
+            self.resizeRaf = window.requestAnimationFrame(function () {
+                self.resizeRaf = null;
+                if (generation === self.generation) {
+                    self.updateStripControls(self.setBindings);
+                }
+            });
+        };
+        window.addEventListener('resize', this.resizeHandler);
     },
 
     scrollToPhoto: function (record, direction) {
@@ -238,10 +286,10 @@ var VOID_PhotoSets = {
 
         current = Math.max(0, parseFloat(set.scrollLeft) || 0);
         maxScroll = Math.max(0, (parseFloat(set.scrollWidth) || 0) - (parseFloat(set.clientWidth) || 0));
-        figures = set.querySelectorAll ? set.querySelectorAll('figure[data-void-image-item]') : [];
+        figures = set.querySelectorAll('figure[data-void-image-item]');
         target = current + (direction > 0 ? Math.max(1, (parseFloat(set.clientWidth) || 320) * 0.85) : -Math.max(1, (parseFloat(set.clientWidth) || 320) * 0.85));
 
-        if (figures.length && typeof set.getBoundingClientRect === 'function') {
+        if (figures.length) {
             setRect = set.getBoundingClientRect();
             padding = this.getScrollPadding(set);
             for (index = 0; index < figures.length; index++) {
@@ -272,7 +320,7 @@ var VOID_PhotoSets = {
             return;
         }
 
-        behavior = this.isReducedMotion() ? 'auto' : 'smooth';
+        behavior = VOID_Util.prefersReducedMotion() ? 'auto' : 'smooth';
         if (typeof set.scrollTo === 'function') {
             try {
                 set.scrollTo({ left: target, behavior: behavior });
@@ -309,11 +357,8 @@ var VOID_PhotoSets = {
             startX: 0,
             startScrollLeft: 0,
             suppressClickUntil: 0,
-            onScroll: null,
-            onResize: null,
-            onLoad: null,
-            onPreviousClick: null,
-            onNextClick: null
+            updateRaf: null,
+            lastStateKey: -1
         };
 
         record.resetPointer = function (releaseCapture) {
@@ -432,11 +477,7 @@ var VOID_PhotoSets = {
 
             record.suppressClickUntil = 0;
             event.preventDefault();
-            if (typeof event.stopImmediatePropagation === 'function') {
-                event.stopImmediatePropagation();
-            } else if (typeof event.stopPropagation === 'function') {
-                event.stopPropagation();
-            }
+            event.stopImmediatePropagation();
         };
 
         record.onFocusIn = function (event) {
@@ -450,16 +491,8 @@ var VOID_PhotoSets = {
             event.preventDefault();
         };
 
-        record.onScroll = function () {
-            self.updateStripControls(record);
-        };
-
-        record.onResize = function () {
-            self.updateStripControls(record);
-        };
-
-        record.onLoad = function () {
-            self.updateStripControls(record);
+        record.onLayoutChange = function () {
+            self.scheduleStripUpdate(record);
         };
 
         record.onPreviousClick = function (event) {
@@ -481,15 +514,13 @@ var VOID_PhotoSets = {
         set.addEventListener('click', record.onClick, true);
         set.addEventListener('focusin', record.onFocusIn);
         set.addEventListener('dragstart', record.onDragStart);
-        set.addEventListener('scroll', record.onScroll, { passive: true });
-        set.addEventListener('load', record.onLoad, true);
-        window.addEventListener('resize', record.onResize);
+        set.addEventListener('scroll', record.onLayoutChange, { passive: true });
+        set.addEventListener('load', record.onLayoutChange, true);
         if (record.previousButton) {
             record.previousButton.addEventListener('click', record.onPreviousClick);
             record.nextButton.addEventListener('click', record.onNextClick);
         }
         this.setBindings.push(record);
-        this.updateStripControls(record);
     },
 
     init: function (root) {
@@ -500,7 +531,7 @@ var VOID_PhotoSets = {
         this.destroy();
         this.generation++;
         this.root = root || document.getElementById('pjax-container') || document;
-        if (!this.root || typeof this.root.querySelectorAll !== 'function') {
+        if (!this.root) {
             return;
         }
 
@@ -513,6 +544,8 @@ var VOID_PhotoSets = {
         for (index = 0; index < sets.length; index++) {
             this.enhanceSet(sets[index]);
         }
+        this.updateStripControls(this.setBindings);
+        this.bindResizeHandler();
     },
 
     destroy: function () {
@@ -521,6 +554,15 @@ var VOID_PhotoSets = {
 
         this.generation++;
 
+        if (this.resizeHandler) {
+            window.removeEventListener('resize', this.resizeHandler);
+        }
+        if (this.resizeRaf !== null) {
+            window.cancelAnimationFrame(this.resizeRaf);
+        }
+        this.resizeHandler = null;
+        this.resizeRaf = null;
+
         for (index = 0; index < this.imageBindings.length; index++) {
             record = this.imageBindings[index];
             record.image.removeEventListener('load', record.onLoad);
@@ -528,6 +570,10 @@ var VOID_PhotoSets = {
 
         for (index = 0; index < this.setBindings.length; index++) {
             record = this.setBindings[index];
+            if (record.updateRaf !== null) {
+                window.cancelAnimationFrame(record.updateRaf);
+                record.updateRaf = null;
+            }
             record.resetPointer(true);
             record.set.removeEventListener('pointerdown', record.onPointerDown);
             record.set.removeEventListener('pointermove', record.onPointerMove);
@@ -538,9 +584,8 @@ var VOID_PhotoSets = {
             record.set.removeEventListener('click', record.onClick, true);
             record.set.removeEventListener('focusin', record.onFocusIn);
             record.set.removeEventListener('dragstart', record.onDragStart);
-            record.set.removeEventListener('scroll', record.onScroll, { passive: true });
-            record.set.removeEventListener('load', record.onLoad, true);
-            window.removeEventListener('resize', record.onResize);
+            record.set.removeEventListener('scroll', record.onLayoutChange, { passive: true });
+            record.set.removeEventListener('load', record.onLayoutChange, true);
             if (record.previousButton) {
                 record.previousButton.removeEventListener('click', record.onPreviousClick);
                 record.nextButton.removeEventListener('click', record.onNextClick);

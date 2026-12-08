@@ -5,97 +5,82 @@ var VOID_PhotoSwipe = {
     sourceLink: null,
     isDestroying: false,
 
-    getSafeAreaInset: function (side) {
+    getSafeAreaElement: function () {
         var element = window.pswp && window.pswp.element;
-        var style;
-        var value;
 
-        if (!element && document.querySelector) {
+        if (!element) {
             element = document.querySelector('.void-photoswipe');
         }
-        if (!element || !window.getComputedStyle) {
-            return 0;
-        }
+        return element || null;
+    },
 
-        style = window.getComputedStyle(element);
-        value = style && style.getPropertyValue
+    parseSafeAreaInset: function (style, side) {
+        var value = style
             ? parseFloat(style.getPropertyValue('--void-pswp-safe-' + side))
             : NaN;
         return Number.isFinite(value) && value >= 0 ? value : 0;
+    },
+
+    getSafeAreaInset: function (side) {
+        var element = this.getSafeAreaElement();
+
+        if (!element) {
+            return 0;
+        }
+        return this.parseSafeAreaInset(window.getComputedStyle(element), side);
     },
 
     getPadding: function (viewportSize) {
         var isMobile = viewportSize && viewportSize.x <= 600;
         var verticalPadding = isMobile ? 16 : 24;
         var horizontalPadding = isMobile ? 12 : 24;
+        var element = this.getSafeAreaElement();
+        var style = element ? window.getComputedStyle(element) : null;
 
         return {
-            top: Math.max(verticalPadding, this.getSafeAreaInset('top')),
-            right: Math.max(horizontalPadding, this.getSafeAreaInset('right')),
-            bottom: Math.max(verticalPadding, this.getSafeAreaInset('bottom')),
-            left: Math.max(horizontalPadding, this.getSafeAreaInset('left'))
+            top: Math.max(verticalPadding, this.parseSafeAreaInset(style, 'top')),
+            right: Math.max(horizontalPadding, this.parseSafeAreaInset(style, 'right')),
+            bottom: Math.max(verticalPadding, this.parseSafeAreaInset(style, 'bottom')),
+            left: Math.max(horizontalPadding, this.parseSafeAreaInset(style, 'left'))
         };
     },
 
     findLink: function (target) {
-        while (target) {
-            if (target.getAttribute && target.hasAttribute('data-void-image-zoom')) {
-                return target;
-            }
-            if (target === this.root) {
-                break;
-            }
-            target = target.parentNode;
-        }
-        return null;
-    },
-
-    findAncestor: function (element, predicate) {
-        while (element) {
-            if (predicate(element)) {
-                return element;
-            }
-            if (element === this.root) {
-                break;
-            }
-            element = element.parentNode;
-        }
-        return null;
+        var link = target && target.closest ? target.closest('[data-void-image-zoom]') : null;
+        return link && (!this.root || this.root.contains(link)) ? link : null;
     },
 
     getGroupElement: function (link) {
-        var gallerySet = this.findAncestor(link, function (element) {
-            return !!(element.hasAttribute && element.hasAttribute('data-void-gallery-set'));
-        });
+        var gallerySet = link.closest('[data-void-gallery-set]');
         var article;
 
-        if (gallerySet) {
+        if (gallerySet && (!this.root || this.root.contains(gallerySet))) {
             return gallerySet;
         }
 
-        article = this.findAncestor(link, function (element) {
-            return !!(element.tagName && element.tagName.toLowerCase() === 'article');
-        });
-        return article || link;
+        article = link.closest('article');
+        if (article && (!this.root || this.root.contains(article))) {
+            return article;
+        }
+        return link;
     },
 
     getGroupLinks: function (link) {
         var group = this.getGroupElement(link);
 
-        if (!group || group === link || typeof group.querySelectorAll !== 'function') {
+        if (!group || group === link) {
             return [link];
         }
         return Array.prototype.slice.call(group.querySelectorAll('a[data-void-image-zoom]'));
     },
 
     getSourceImage: function (link) {
-        return link && link.querySelector ? link.querySelector('img[data-void-image-content]') : null;
+        return link ? link.querySelector('img[data-void-image-content]') : null;
     },
 
     getImageFigure: function (link) {
-        return this.findAncestor(link, function (element) {
-            return !!(element.hasAttribute && element.hasAttribute('data-void-image-item'));
-        });
+        var figure = link.closest('[data-void-image-item]');
+        return figure && (!this.root || this.root.contains(figure)) ? figure : null;
     },
 
     parseDimension: function (value) {
@@ -195,15 +180,25 @@ var VOID_PhotoSwipe = {
         return (image && (image.currentSrc || image.getAttribute('src'))) || '';
     },
 
+    isHiddenNode: function (node) {
+        var hidden = node && node.closest ? node.closest('[hidden]') : null;
+
+        if (hidden && (!this.root || this.root.contains(hidden))) {
+            return true;
+        }
+        return !!(node && node.hidden);
+    },
+
     isCroppedThumbnail: function (image, width, height) {
-        var style = window.getComputedStyle && image ? window.getComputedStyle(image) : null;
-        var rect = image && image.getBoundingClientRect ? image.getBoundingClientRect() : null;
+        var style = image ? window.getComputedStyle(image) : null;
+        var rect;
         var sourceRatio;
         var thumbnailRatio;
 
         if (style && style.objectFit === 'cover') {
             return true;
         }
+        rect = image ? image.getBoundingClientRect() : null;
         if (!rect || !isFinite(rect.width) || !isFinite(rect.height)
             || rect.width <= 0 || rect.height <= 0) {
             return false;
@@ -214,11 +209,12 @@ var VOID_PhotoSwipe = {
         return Math.abs(thumbnailRatio - sourceRatio) / sourceRatio > 0.01;
     },
 
-    getItemData: function (link) {
+    getItemData: function (link, options) {
         var image = this.getSourceImage(link);
         var dimensions = this.resolveDimensions(link, image);
         var source = link && (link.href || link.getAttribute('href'));
         var previewSource;
+        var skipLayoutMeasurement;
         var itemData;
 
         if (!image || !dimensions || !source) {
@@ -230,6 +226,7 @@ var VOID_PhotoSwipe = {
             return null;
         }
 
+        skipLayoutMeasurement = !!(options && options.skipLayoutMeasurement) || this.isHiddenNode(link);
         itemData = {
             src: source,
             width: dimensions.width,
@@ -238,7 +235,9 @@ var VOID_PhotoSwipe = {
             h: dimensions.height,
             alt: image.getAttribute('alt') || '',
             element: link,
-            thumbCropped: this.isCroppedThumbnail(image, dimensions.width, dimensions.height)
+            thumbCropped: skipLayoutMeasurement
+                ? false
+                : this.isCroppedThumbnail(image, dimensions.width, dimensions.height)
         };
         if (previewSource) {
             itemData.msrc = previewSource;
@@ -246,18 +245,21 @@ var VOID_PhotoSwipe = {
         return itemData;
     },
 
-    getDataSource: function (link) {
+    getDataSource: function (link, precomputedItem) {
         var links = this.getGroupLinks(link);
         var items = [];
         var index = -1;
         var linkIndex;
 
         for (linkIndex = 0; linkIndex < links.length; linkIndex++) {
-            var itemData = this.getItemData(links[linkIndex]);
+            var currentLink = links[linkIndex];
+            var itemData = currentLink === link && precomputedItem
+                ? precomputedItem
+                : this.getItemData(currentLink);
             if (!itemData) {
                 continue;
             }
-            if (links[linkIndex] === link) {
+            if (currentLink === link) {
                 index = items.length;
             }
             items.push(itemData);
@@ -266,16 +268,10 @@ var VOID_PhotoSwipe = {
         return index >= 0 ? { items: items, index: index } : null;
     },
 
-    canActivate: function (link, event) {
+    canActivateLink: function (link, event) {
         var target;
 
-        if (!this.lightbox || !link || !event || event.defaultPrevented) {
-            return false;
-        }
-        if (typeof event.button === 'number' && event.button !== 0) {
-            return false;
-        }
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+        if (!this.lightbox || !link || !VOID_Util.isPrimaryClick(event)
             || link.hasAttribute('download')) {
             return false;
         }
@@ -284,10 +280,14 @@ var VOID_PhotoSwipe = {
         if (target === '_blank' || !link.getAttribute('href')) {
             return false;
         }
-        if (this.root && this.root.contains && !this.root.contains(link)) {
+        if (this.root && !this.root.contains(link)) {
             return false;
         }
-        return !!this.getItemData(link);
+        return true;
+    },
+
+    canActivate: function (link, event) {
+        return this.canActivateLink(link, event) && !!this.getItemData(link);
     },
 
     getInitialPoint: function (event) {
@@ -297,23 +297,19 @@ var VOID_PhotoSwipe = {
         return { x: event.clientX, y: event.clientY };
     },
 
-    open: function (link, event) {
-        var dataSource = this.getDataSource(link);
+    open: function (link, event, precomputedItem) {
+        var dataSource = this.getDataSource(link, precomputedItem);
         var opened;
 
         if (!dataSource || !this.lightbox) {
             return false;
         }
 
-        try {
-            opened = this.lightbox.loadAndOpen(
-                dataSource.index,
-                dataSource.items,
-                this.getInitialPoint(event)
-            );
-        } catch (error) {
-            return false;
-        }
+        opened = this.lightbox.loadAndOpen(
+            dataSource.index,
+            dataSource.items,
+            this.getInitialPoint(event)
+        );
         if (opened) {
             this.sourceLink = link;
         }
@@ -324,38 +320,27 @@ var VOID_PhotoSwipe = {
         var sourceLink = this.sourceLink;
 
         this.sourceLink = null;
-        if (this.isDestroying || !sourceLink || !this.root
-            || (this.root.contains && !this.root.contains(sourceLink))
-            || typeof sourceLink.focus !== 'function') {
+        if (this.isDestroying || !sourceLink || !this.root || !this.root.contains(sourceLink)) {
             return;
         }
 
-        try {
-            sourceLink.focus({ preventScroll: true });
-        } catch (error) {
-            sourceLink.focus();
-        }
+        VOID_Util.focusWithoutScroll(sourceLink);
     },
 
     isViewerControlTarget: function (target, viewer) {
-        var tagName;
+        var control;
 
-        if (!target || !viewer || !viewer.contains || !viewer.contains(target)) {
+        if (!target || !viewer || !viewer.contains(target)) {
             return false;
         }
 
-        while (target && target !== viewer) {
-            tagName = target.tagName ? target.tagName.toLowerCase() : '';
-            if (tagName === 'button' || tagName === 'a' || tagName === 'input'
-                || tagName === 'select' || tagName === 'textarea'
-                || target.isContentEditable
-                || (target.getAttribute
-                    && target.getAttribute('contenteditable') === 'true')) {
-                return true;
-            }
-            target = target.parentNode;
+        control = target.closest
+            ? target.closest('button, a, input, select, textarea, [contenteditable="true"]')
+            : null;
+        if (control && control !== viewer && viewer.contains(control)) {
+            return true;
         }
-        return false;
+        return !!target.isContentEditable;
     },
 
     handleKeydown: function (event) {
@@ -371,12 +356,8 @@ var VOID_PhotoSwipe = {
             return false;
         }
 
-        if (event.preventDefault) {
-            event.preventDefault();
-        }
-        if (originalEvent.preventDefault) {
-            originalEvent.preventDefault();
-        }
+        event.preventDefault();
+        originalEvent.preventDefault();
         pswp.close();
         return true;
     },
@@ -403,37 +384,37 @@ var VOID_PhotoSwipe = {
 
         this.destroy();
         this.root = root || document.getElementById('pjax-container') || document;
-        if (!this.root || typeof this.root.querySelector !== 'function'
+        if (!this.root
             || !this.root.querySelector('a[data-void-image-zoom]')
             || typeof window.PhotoSwipe !== 'function'
             || typeof window.PhotoSwipeLightbox !== 'function') {
             return;
         }
 
-        try {
-            this.lightbox = new window.PhotoSwipeLightbox(this.getOptions());
-            this.lightbox.on('destroy', function () {
-                self.restoreSourceFocus();
-            });
-            this.lightbox.on('keydown', function (event) {
-                self.handleKeydown(event);
-            });
-            this.lightbox.on('loadComplete', function (event) {
-                self.syncLoadedDimensions(event);
-            });
-            this.lightbox.on('contentAppendImage', function (event) {
-                self.syncLoadedDimensions(event);
-            });
-            this.lightbox.init();
-        } catch (error) {
-            this.lightbox = null;
-            return;
-        }
+        this.lightbox = new window.PhotoSwipeLightbox(this.getOptions());
+        this.lightbox.on('destroy', function () {
+            self.restoreSourceFocus();
+        });
+        this.lightbox.on('keydown', function (event) {
+            self.handleKeydown(event);
+        });
+        this.lightbox.on('loadComplete', function (event) {
+            self.syncLoadedDimensions(event);
+        });
+        this.lightbox.on('contentAppendImage', function (event) {
+            self.syncLoadedDimensions(event);
+        });
+        this.lightbox.init();
 
         this.handlers = {
             click: function (event) {
                 var link = self.findLink(event.target);
-                if (self.canActivate(link, event) && self.open(link, event)) {
+                var itemData;
+                if (!self.canActivateLink(link, event)) {
+                    return;
+                }
+                itemData = self.getItemData(link);
+                if (itemData && self.open(link, event, itemData)) {
                     event.preventDefault();
                 }
             }
@@ -492,13 +473,7 @@ var VOID_RewardDialog = {
     handlers: null,
 
     canActivate: function (event) {
-        if (!event || event.defaultPrevented) {
-            return false;
-        }
-        if (typeof event.button === 'number' && event.button !== 0) {
-            return false;
-        }
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        if (!VOID_Util.isPrimaryClick(event)) {
             return false;
         }
         return !!(this.trigger && !this.trigger.hasAttribute('download') && this.trigger.getAttribute('href'));
@@ -518,13 +493,7 @@ var VOID_RewardDialog = {
         this.isOpen = true;
         this.restoreFocusOnClose = true;
         VOID_DialogScrollLock.lock('reward');
-        if (this.imageButton && typeof this.imageButton.focus === 'function') {
-            try {
-                this.imageButton.focus({ preventScroll: true });
-            } catch (error) {
-                this.imageButton.focus();
-            }
-        }
+        VOID_Util.focusWithoutScroll(this.imageButton);
         return true;
     },
 
@@ -535,12 +504,8 @@ var VOID_RewardDialog = {
 
         this.isOpen = false;
         VOID_DialogScrollLock.unlock('reward');
-        if (this.restoreFocusOnClose && this.trigger && typeof this.trigger.focus === 'function') {
-            try {
-                this.trigger.focus({ preventScroll: true });
-            } catch (error) {
-                this.trigger.focus();
-            }
+        if (this.restoreFocusOnClose) {
+            VOID_Util.focusWithoutScroll(this.trigger);
         }
     },
 
@@ -565,7 +530,7 @@ var VOID_RewardDialog = {
 
         this.destroy();
         this.root = root || document.getElementById('pjax-container') || document;
-        if (!this.root || typeof this.root.querySelector !== 'function') {
+        if (!this.root) {
             return;
         }
 

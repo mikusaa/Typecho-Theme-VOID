@@ -53,9 +53,7 @@ var VOID_Content = {
 
                 item._voidTocClickBound = true;
                 item.addEventListener('click', function (event) {
-                    if (event.defaultPrevented
-                        || (typeof event.button === 'number' && event.button !== 0)
-                        || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                    if (!VOID_Util.isPrimaryClick(event)) {
                         return;
                     }
 
@@ -83,9 +81,7 @@ var VOID_Content = {
     },
 
     getFigureImage: function (item) {
-        return item && item.querySelector
-            ? item.querySelector('img[data-void-image-content]')
-            : null;
+        return item ? item.querySelector('img[data-void-image-content]') : null;
     },
 
     applyFigureSize: function (item, width, height) {
@@ -134,7 +130,7 @@ var VOID_Content = {
     },
 
     normalizeTableLabel: function (value) {
-        return String(value || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+        return String(value || '').replace(/\s+/g, ' ').trim();
     },
 
     tableCellHasSpan: function (cell) {
@@ -146,8 +142,7 @@ var VOID_Content = {
         var mediaRoot;
         var rootTag;
 
-        if (!cell || typeof cell.querySelector !== 'function'
-            || !cell.children || cell.children.length !== 1) {
+        if (!cell || !cell.children || cell.children.length !== 1) {
             return false;
         }
 
@@ -160,8 +155,7 @@ var VOID_Content = {
             return false;
         }
         if (rootTag !== 'IMG'
-            && (!mediaRoot.querySelector
-                || !mediaRoot.querySelector('img[data-void-image-content], img'))) {
+            && !mediaRoot.querySelector('img[data-void-image-content], img')) {
             return false;
         }
         if (rootTag !== 'FIGURE' && this.normalizeTableLabel(mediaRoot.textContent) !== '') {
@@ -185,7 +179,7 @@ var VOID_Content = {
 
         if (!table || !table.tHead || table.tHead.rows.length !== 1
             || !table.tBodies || table.tBodies.length === 0 || table.tFoot
-            || (typeof table.querySelector === 'function' && table.querySelector('table'))) {
+            || table.querySelector('table')) {
             return null;
         }
 
@@ -299,7 +293,10 @@ var VOID_Content = {
             return;
         }
 
-        this.clearResponsiveTableState(table, wrapper);
+        if (table.hasAttribute('data-void-table-responsive')
+            || wrapper.classList.contains('void-table-scroll--responsive')) {
+            this.clearResponsiveTableState(table, wrapper);
+        }
         model = this.getResponsiveTableModel(table);
         if (!model) {
             return;
@@ -337,7 +334,7 @@ var VOID_Content = {
 
     parseTables: function (root) {
         var index;
-        var scope = root && typeof root.querySelectorAll === 'function' ? root : document;
+        var scope = root || document;
         var tables = scope.querySelectorAll('.yue table');
 
         for (index = 0; index < tables.length; index++) {
@@ -356,12 +353,7 @@ var VOID_Content = {
             image.classList.add('loaded');
         };
 
-        if (window.matchMedia
-            && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-            finish();
-            return;
-        }
-        if (typeof window.requestAnimationFrame !== 'function') {
+        if (VOID_Util.prefersReducedMotion() || typeof window.requestAnimationFrame !== 'function') {
             finish();
             return;
         }
@@ -375,7 +367,6 @@ var VOID_Content = {
     },
 
     decodeBoardThumb: function (image) {
-        var decodeResult;
         var settle;
 
         if (!image
@@ -389,23 +380,11 @@ var VOID_Content = {
             VOID_Content.revealBoardThumb(image);
         };
 
-        if (typeof image.decode !== 'function') {
-            settle();
+        if (typeof image.decode === 'function') {
+            image.decode().then(settle, settle);
             return;
         }
-
-        try {
-            decodeResult = image.decode();
-        } catch (err) {
-            settle();
-            return;
-        }
-
-        if (decodeResult && typeof decodeResult.then === 'function') {
-            decodeResult.then(settle, settle);
-        } else {
-            settle();
-        }
+        settle();
     },
 
     // 处理友链列表
@@ -417,11 +396,11 @@ var VOID_Content = {
             var item = items[i];
             var title = item.parentNode ? item.parentNode.querySelector('.board-title') : null;
             var titleText = title && title.textContent
-                ? title.textContent.replace(/^\s+|\s+$/g, '')
+                ? title.textContent.trim()
                 : '';
             var titleContent;
             var image;
-            var thumb = item.getAttribute('data-thumb') || '';
+            var thumb = (item.getAttribute('data-thumb') || '').trim();
 
             item.setAttribute('data-fallback', titleText ? titleText.charAt(0).toUpperCase() : '#');
 
@@ -437,6 +416,11 @@ var VOID_Content = {
             image = item.querySelector('img');
             if (image) {
                 image.setAttribute('alt', '');
+                continue;
+            }
+
+            if (!thumb) {
+                item.classList.add('error');
                 continue;
             }
 
@@ -467,9 +451,10 @@ var VOID_Content = {
     },
 
     // 解析URL
-    parseUrl: function () {
+    parseUrl: function (root) {
         var domain = document.domain;
-        var links = document.querySelectorAll('a:not([href^="#"]):not(.post-like):not(.void-image-link)');
+        var scope = root || document;
+        var links = scope.querySelectorAll('a:not([href^="#"]):not(.post-like):not(.void-image-link)');
         var index;
         var item;
 
@@ -482,7 +467,7 @@ var VOID_Content = {
         }
 
         if (VOIDConfig.PJAX) {
-            links = document.querySelectorAll('a:not([target="_blank"]):not([no-pjax])');
+            links = scope.querySelectorAll('a:not([target="_blank"]):not([no-pjax])');
             for (index = 0; index < links.length; index++) {
                 item = links[index];
                 if (item.hostname == domain) {
@@ -494,7 +479,8 @@ var VOID_Content = {
                     item.classList.add('pjax');
                 }
             }
-            if (window.VoidPjax && typeof window.VoidPjax.bind === 'function') {
+            if ((!root || root === document)
+                && window.VoidPjax && typeof window.VoidPjax.bind === 'function') {
                 window.VoidPjax.bind('a.pjax', {
                     container: '#pjax-container',
                     fragment: '#pjax-container',
@@ -504,8 +490,11 @@ var VOID_Content = {
         }
     },
 
-    highlight: function () {
-        var codeBlocks = document.querySelectorAll('.yue pre code');
+    highlight: function (root) {
+        var scope = root || document;
+        var selector = scope !== document && scope.matches('.yue')
+            ? 'pre code' : '.yue pre code';
+        var codeBlocks = scope.querySelectorAll(selector);
 
         for (var index = 0; index < codeBlocks.length; index++) {
             var item = codeBlocks[index];
@@ -522,7 +511,11 @@ var VOID_Content = {
             item.setAttribute('class', classStr);
         }
 
-        Prism.highlightAll();
+        if (root && root !== document && typeof Prism.highlightAllUnder === 'function') {
+            Prism.highlightAllUnder(root);
+        } else {
+            Prism.highlightAll();
+        }
     },
 
     restoreLittlefootReferenceIds: function () {
@@ -601,7 +594,7 @@ var VOID_Content = {
     },
 
     setLittlefootActiveState: function (button, isActive) {
-        if (!button || typeof button.closest !== 'function') {
+        if (!button) {
             return;
         }
 
@@ -626,13 +619,6 @@ var VOID_Content = {
     },
 
     prepareLittlefootMobileCompat: function () {
-        if (typeof window.AbortController !== 'function') {
-            window.AbortController = function () {
-                this.signal = undefined;
-                this.abort = function () {};
-            };
-        }
-
         if (this.littlefootTouchClickGuardBound || !('ontouchstart' in window)) {
             return;
         }
@@ -641,10 +627,7 @@ var VOID_Content = {
 
         document.addEventListener('touchend', function (event) {
             var target = event.target;
-            if (!target || typeof target.closest !== 'function') {
-                return;
-            }
-            if (!target.closest('[data-footnote-button]')) {
+            if (!target || !target.closest || !target.closest('[data-footnote-button]')) {
                 return;
             }
             VOID_Content.littlefootLastTouchAt = Date.now();
@@ -652,10 +635,7 @@ var VOID_Content = {
 
         document.addEventListener('click', function (event) {
             var target = event.target;
-            if (!target || typeof target.closest !== 'function') {
-                return;
-            }
-            if (!target.closest('[data-footnote-button]')) {
+            if (!target || !target.closest || !target.closest('[data-footnote-button]')) {
                 return;
             }
             if (Date.now() - VOID_Content.littlefootLastTouchAt > 600) {
@@ -663,21 +643,22 @@ var VOID_Content = {
             }
             event.preventDefault();
             event.stopPropagation();
-            if (typeof event.stopImmediatePropagation === 'function') {
-                event.stopImmediatePropagation();
-            }
+            event.stopImmediatePropagation();
         }, true);
     },
 
-    bigfoot: function () {
+    destroyBigfoot: function () {
         this.restoreLittlefootReferenceIds();
         this.clearLittlefootActiveState();
 
         if (this.littlefootInstance && typeof this.littlefootInstance.unmount === 'function') {
             this.littlefootInstance.unmount();
-            this.littlefootInstance = null;
         }
+        this.littlefootInstance = null;
+    },
 
+    bigfoot: function () {
+        this.destroyBigfoot();
         this.prepareLittlefootMobileCompat();
 
         if (typeof littlefoot === 'undefined' || typeof littlefoot.littlefoot !== 'function') {
@@ -698,13 +679,14 @@ var VOID_Content = {
         this.cleanupLittlefootPanguSpacing();
     },
 
-    pangu: function () {
+    pangu: function (root) {
         if (typeof pangu === 'undefined' || typeof pangu.spacingNode !== 'function') {
             return;
         }
 
+        var scope = root || document;
         var footnoteAnchorPattern = /(fn|footnote|note)[:\-_\d]/i;
-        var footnoteLinks = document.querySelectorAll('a[href*="#"]');
+        var footnoteLinks = scope.querySelectorAll('a[href*="#"]');
         for (var linkIndex = 0; linkIndex < footnoteLinks.length; linkIndex++) {
             var item = footnoteLinks[linkIndex];
             var hrefAttr = item.getAttribute('href') || '';
@@ -714,15 +696,13 @@ var VOID_Content = {
             }
 
             item.classList.add('no-pangu-spacing');
-            if (typeof item.closest === 'function') {
-                var supNode = item.closest('sup');
-                if (supNode) {
-                    supNode.classList.add('no-pangu-spacing');
-                }
+            var supNode = item.closest('sup');
+            if (supNode) {
+                supNode.classList.add('no-pangu-spacing');
             }
         }
 
-        var paragraphs = document.querySelectorAll('p');
+        var paragraphs = scope.querySelectorAll('p');
         for (var paragraphIndex = 0; paragraphIndex < paragraphs.length; paragraphIndex++) {
             pangu.spacingNode(paragraphs[paragraphIndex]);
         }
@@ -1035,7 +1015,7 @@ var VOID_Content = {
             }
 
             // 避免在 MathJax 解析前把 TeX 命令打断（如 \begin 被插入软连字符）
-            if (/\\begin\{|\\\(|\\\[|(^|[^\\])\$\$|(^|[^\\])\$/.test(text)) {
+            if (this.hasMathText(text)) {
                 continue;
             }
 

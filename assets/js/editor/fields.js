@@ -12,7 +12,7 @@ var VOID_Editor_Admin = (function ($) {
             title: '展示行为',
             description: '控制首页展示方式与文章目录。',
             full: true,
-            fields: ['posttype', 'showOutdated', 'showfullcontent', 'showTOC']
+            fields: ['posttype', 'showOutdated', 'showTOC', 'showfullcontent']
         }
     ];
     var VOID_SEGMENTED_FIELDS = {
@@ -245,19 +245,6 @@ var VOID_Editor_Admin = (function ($) {
         if ($outdatedField.length) {
             $outdatedField.addClass('void-editor-field--switch');
             applyFieldCopy($outdatedField, VOID_SWITCH_FIELDS.showOutdated);
-        }
-
-        if ($postTypeField.length) {
-            $groupBody.append($postTypeField);
-        }
-        if ($outdatedField.length) {
-            $groupBody.append($outdatedField);
-        }
-        if ($tocField.length) {
-            $groupBody.append($tocField);
-        }
-        if ($fullContentField.length) {
-            $groupBody.append($fullContentField);
         }
 
         $groupBody.data('voidBehaviorLayoutReady', true);
@@ -549,6 +536,9 @@ var VOID_Editor_Admin = (function ($) {
                 }
 
                 event.preventDefault();
+                if (event.repeat || (event.originalEvent && event.originalEvent.repeat)) {
+                    return;
+                }
                 $(this).trigger('click');
             });
 

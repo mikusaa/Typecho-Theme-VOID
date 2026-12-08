@@ -126,6 +126,20 @@ pipelineAssertSame(
 );
 Contents::markdown('[links][站点](https://example.test/?a=1&amp;b=2)+(t.jpg)[/links]');
 pipelineAssertSame(true, strpos(Markdown::$lastInput, 'href="https://example.test/?a=1&amp;b=2"') !== false, '已转义的实体不重复转义');
+Contents::markdown("[links]\n[多行](https://example.test)+(t.jpg)\n[/links]");
+pipelineAssertSame(
+    "\n\n<div class=\"board-list link-list\"><a target=\"_blank\" href=\"https://example.test\" class=\"board-item link-item\"><div class=\"board-thumb\" data-thumb=\"t.jpg\"></div><div class=\"board-title\">多行</div></a></div>\n\n",
+    Markdown::$lastInput,
+    '多行 [links] 在单次匹配中展平并渲染'
+);
+Contents::markdown("<div class=\"board-list link-list\">\n[旧友链](https://example.test)+(t.jpg)\n</div>");
+pipelineAssertSame(
+    "\n\n<div class=\"board-list link-list\"><a target=\"_blank\" href=\"https://example.test\" class=\"board-item link-item\"><div class=\"board-thumb\" data-thumb=\"t.jpg\"></div><div class=\"board-title\">旧友链</div></a></div>\n\n",
+    Markdown::$lastInput,
+    '旧 board-list link-list 标记兼容展平并渲染'
+);
+Contents::markdown("```objective-c\n```c++\n```c#\n```f#\n```F#");
+pipelineAssertSame("```objectivec\n```cpp\n```csharp\n```fsharp\n```Fsharp", Markdown::$lastInput, '全部五种代码块语言别名一次规范化');
 
 $ordinary = new PipelineContractWidget(array(), 'post.php');
 $combined = Contents::contentEx(
@@ -155,6 +169,64 @@ $excerpt = Contents::excerptEx(
 pipelineAssertSame(false, strpos($excerpt, '删除') !== false, '摘要移除已渲染 PhotoSets 及内容');
 pipelineAssertSame(true, strpos($excerpt, '<ruby>字') !== false, '摘要保留注音转换');
 pipelineAssertSame(true, strpos($excerpt, 'class="biaoqing"') !== false, '摘要保留表情转换');
+pipelineAssertSame('保留', Contents::excerptEx('保留[/photos]', null, null), '摘要移除孤立的 [/photos] 闭合标记');
+
+pipelineAssertSame(
+    '<ruby>汉<rp>(</rp><rt>han</rt><rp>)</rp></ruby>',
+    Contents::parseRuby('{{汉:han}}'),
+    '正常注音语法转换为 ruby 元素'
+);
+pipelineAssertSame(
+    '<code>{{汉:han}}</code><pre>{{字:zi}}</pre><kbd>{{键:jian}}</kbd><samp>{{样:yang}}</samp><var>{{变:bian}}</var>',
+    Contents::parseRuby('<code>{{汉:han}}</code><pre>{{字:zi}}</pre><kbd>{{键:jian}}</kbd><samp>{{样:yang}}</samp><var>{{变:bian}}</var>'),
+    'parseRuby 跳过 code/pre/kbd/samp/var 受保护元素'
+);
+pipelineAssertSame(
+    '<script>const x = "<code>{{汉:han}}";</script><style>.a{content:"{{字:zi}}"}</style><textarea>{{文:wen}}</textarea><title>{{题:ti}}</title><p><ruby>外<rp>(</rp><rt>wai</rt><rp>)</rp></ruby></p>',
+    Contents::parseRuby('<script>const x = "<code>{{汉:han}}";</script><style>.a{content:"{{字:zi}}"}</style><textarea>{{文:wen}}</textarea><title>{{题:ti}}</title><p>{{外:wai}}</p>'),
+    'parseRuby 跳过 raw-text 元素且不影响后续文本注音'
+);
+pipelineAssertSame(
+    '<a title="{{汉:han}}"><ruby>字<rp>(</rp><rt>zi</rt><rp>)</rp></ruby></a>',
+    Contents::parseRuby('<a title="{{汉:han}}">{{字:zi}}</a>'),
+    'parseRuby 不改写 HTML 属性值'
+);
+pipelineAssertSame(
+    '{{foo}} ... <ruby>bar<rp>(</rp><rt>baz</rt><rp>)</rp></ruby>',
+    Contents::parseRuby('{{foo}} ... {{bar:baz}}'),
+    'parseRuby 不跨花括号吞并前面的未闭合双花括号'
+);
+pipelineAssertSame(
+    "{{foo\nbar:baz}}",
+    Contents::parseRuby("{{foo\nbar:baz}}"),
+    'parseRuby 不跨行匹配'
+);
+pipelineAssertSame(
+    '<p>{{foo<span>bar:baz</span>}}</p>',
+    Contents::parseRuby('<p>{{foo<span>bar:baz</span>}}</p>'),
+    'parseRuby 不跨 HTML 标签匹配'
+);
+pipelineAssertSame(null, Contents::parseRuby(null), 'parseRuby 非字符串输入走快速路径原样返回');
+
+$existingIdHeader = Contents::parseHeader('<h2 id="custom-id">已有锚点</h2><h3 class="sub">新增锚点</h3>');
+pipelineAssertSame(
+    true,
+    strpos($existingIdHeader, '<h2 id="custom-id">已有锚点</h2>') !== false
+        && preg_match('/<h3 class="sub" id="toc_\d+">新增锚点<\/h3>/', $existingIdHeader) === 1,
+    'parseHeader 跳过已有 id 的标题并为无 id 标题生成锚点'
+);
+pipelineAssertSame(
+    '<h2>错配标题</h3>',
+    Contents::parseHeader('<h2>错配标题</h3>'),
+    'parseHeader 只匹配同名闭合标签，不破坏错配标签'
+);
+$scriptHeading = Contents::parseHeader('<script>const h = "<h2>假标题</h2>";</script><code><h3>代码标题</h3></code><h2>真标题</h2>');
+pipelineAssertSame(
+    true,
+    strpos($scriptHeading, '<script>const h = "<h2>假标题</h2>";</script><code><h3>代码标题</h3></code>') === 0
+        && preg_match('/<h2 id="toc_\d+">真标题<\/h2>\z/', $scriptHeading) === 1,
+    'parseHeader 跳过 raw-text 与代码块内的伪标题'
+);
 
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} content pipeline contract test(s) failed.\n");

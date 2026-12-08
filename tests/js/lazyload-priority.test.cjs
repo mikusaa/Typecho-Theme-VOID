@@ -253,3 +253,60 @@ test('Gallery teardown invalidates stale PJAX image callbacks and permits a clea
     assert.equal(item.getAttribute('src'), 'https://example.test/replaced.jpg');
     assert.equal(item.classes.has('loaded'), true);
 });
+
+test('Gallery lazyload inViewport uses rect.bottom and init avoids scanning the DOM twice', () => {
+    const item = createItem({ 'data-src': 'https://example.test/gallery-rect.jpg' });
+    item.getBoundingClientRect = () => ({ bottom: -250, top: -450 });
+    let queryCount = 0;
+    const fixture = loadLazyload([item], () => false);
+    const origInViewport = fixture.context.VOID_GalleryLazyload.__proto__ || null;
+    void origInViewport;
+
+    const freshContext = loadLazyload([item], null);
+    const lazyload = freshContext.context.VOID_GalleryLazyload;
+    // Restore original inViewport by re-evaluating header without override:
+    const context = {
+        Image: freshContext.context.Image,
+        clearTimeout() {},
+        console: { log() {} },
+        document: {
+            body: { scrollTop: 0 },
+            documentElement: { clientHeight: 800, scrollTop: 0 },
+            querySelectorAll(selector) {
+                if (selector === '[data-void-gallery] img.lazyload:not(.loaded):not(.error)') {
+                    queryCount += 1;
+                    return [item];
+                }
+                return [];
+            }
+        },
+        escape,
+        setTimeout: (cb) => { cb(); return 1; },
+        unescape,
+        window: {
+            addEventListener() {},
+            clearTimeout() {},
+            removeEventListener() {},
+            setTimeout: (cb) => { cb(); return 1; }
+        }
+    };
+    context.window.window = context.window;
+    vm.runInNewContext(readHeaderSource(), context);
+
+    let contentHeightCalls = 0;
+    context.VOID_Util.getContentHeight = () => {
+        contentHeightCalls += 1;
+        return 200;
+    };
+
+    assert.equal(context.VOID_GalleryLazyload.inViewport(item, 800, true), true);
+    assert.equal(contentHeightCalls, 0);
+
+    item.getBoundingClientRect = () => ({ bottom: -301, top: -501 });
+    assert.equal(context.VOID_GalleryLazyload.inViewport(item, 800, true), false);
+
+    queryCount = 0;
+    context.VOID_GalleryLazyload.init();
+    assert.equal(queryCount, 1, 'init() must query lazyload items once instead of calling finish() again');
+    assert.ok(lazyload);
+});

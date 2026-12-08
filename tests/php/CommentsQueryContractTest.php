@@ -55,6 +55,7 @@ class Widget_Comments_Archive
 // 主题源码使用 Typecho 1.3 命名空间类名；替身按下划线名声明，再像核心一样建立别名。
 class_alias('Widget_Comments_Archive', 'Widget\Comments\Archive');
 
+require_once dirname(__DIR__, 2) . '/libs/Utils.php';
 require_once dirname(__DIR__, 2) . '/libs/Comments.php';
 
 $failures = 0;
@@ -210,6 +211,53 @@ $widget->setRow(array_merge($replyRow, array('options' => (object) array('commen
 commentsQueryAssertSame('', commentsQueryReplyOutput($widget), '关闭评论回复时不输出回复链接');
 $widget->setRow(array_merge($replyRow, array('parameter' => (object) array('allowComment' => false, 'respondId' => 'respond-post-1'))));
 commentsQueryAssertSame('', commentsQueryReplyOutput($widget), '文章关闭评论时不输出回复链接');
+
+$widget->setRow(array_merge($replyRow, array(
+    'permalink' => 'https://example.test/index.php?p=1&commentPage=2#comment-8784',
+    'parameter' => (object) array('allowComment' => true, 'respondId' => 'respond-"post"&1')
+)));
+$queryReplyHtml = commentsQueryReplyOutput($widget);
+commentsQueryAssertSame(
+    true,
+    strpos($queryReplyHtml, 'href="https://example.test/index.php?p=1&amp;commentPage=2&amp;replyTo=8784#respond-&quot;post&quot;&amp;1"') !== false,
+    '带查询参数的 permalink 使用 &replyTo= 且完整转义 href 与 respondId'
+);
+
+$widget->setRow(array_merge($replyRow, array(
+    'permalink' => 'https://example.test/archives/1.html',
+    'parameter' => (object) array('allowComment' => true, 'respondId' => 'respond-post-1')
+)));
+commentsQueryAssertSame(
+    true,
+    strpos(commentsQueryReplyOutput($widget), 'href="https://example.test/archives/1.html?replyTo=8784#respond-post-1"') !== false,
+    '不带 fragment 的 permalink 也能正确拼接 ?replyTo='
+);
+
+$cancelRequest = new class {
+    public function filter($filter)
+    {
+        return $this;
+    }
+
+    public function get($name)
+    {
+        return 8784;
+    }
+};
+$widget->setRow(array(
+    'options' => (object) array('commentsThreaded' => 1),
+    'request' => $cancelRequest,
+    'parentContent' => (object) array('permalink' => 'https://example.test/index.php?p=1&a="b"#old'),
+    'parameter' => (object) array('respondId' => 'respond-"post"')
+));
+ob_start();
+$widget->cancelReply('');
+$cancelHtml = ob_get_clean();
+commentsQueryAssertSame(
+    true,
+    strpos($cancelHtml, 'href="https://example.test/index.php?p=1&amp;a=&quot;b&quot;#respond-&quot;post&quot;"') !== false,
+    'cancelReply 去除旧 fragment 并安全转义 href 与 respondId'
+);
 
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} comments query contract test(s) failed.\n");

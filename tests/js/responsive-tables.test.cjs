@@ -331,10 +331,9 @@ test('new PJAX content can be enhanced independently after the first page', () =
     assert.equal(first.table.hasAttribute('data-void-table-responsive'), true);
     assert.equal(next.table.hasAttribute('data-void-table-responsive'), true);
     assert.equal(next.tbody.rows[0].cells[0].hasAttribute('data-void-table-media'), true);
-    assert.equal(
-        (themeSource.match(/VOID_Content\.parseTables\(document\.getElementById\('pjax-container'\) \|\| document\);/g) || []).length,
-        2
-    );
+    assert.match(themeSource, /initPageContent: function[\s\S]*?VOID_Content\.parseTables\(scope\);/);
+    assert.match(themeSource, /init: function \(\) \{[\s\S]*?this\.initPageContent\(\{ isPjax: false \}\);/);
+    assert.match(themeSource, /afterPjax: function \(\) \{[\s\S]*?this\.initPageContent\(\{ isPjax: true \}\);/);
 });
 
 test('reinitialization clears responsive state when a table becomes complex', () => {
@@ -350,6 +349,24 @@ test('reinitialization clears responsive state when a table becomes complex', ()
     assert.equal(fixture.table.parentNode.classList.contains('void-table-scroll--responsive'), false);
     assert.equal(fixture.tbody.rows[0].cells[0].getAttribute('data-void-table-label'), null);
     assert.equal(fixture.tbody.rows[0].cells[0].getAttribute('data-void-table-primary'), null);
+});
+
+test('fresh tables skip clearResponsiveTableState until previously enhanced', () => {
+    const content = loadContent();
+    const fixture = createTable(['项目', '状态'], [['首页', '完成']]);
+    const scope = createScope([fixture.table]);
+    let clearCalls = 0;
+    const origClear = content.clearResponsiveTableState.bind(content);
+    content.clearResponsiveTableState = (...args) => {
+        clearCalls += 1;
+        return origClear(...args);
+    };
+
+    content.parseTables(scope);
+    assert.equal(clearCalls, 0);
+
+    content.parseTables(scope);
+    assert.equal(clearCalls, 1);
 });
 
 test('compiled table styles preserve labels, thumbnails and normal word breaking', () => {

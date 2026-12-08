@@ -16,9 +16,7 @@ var VOID_BannerMeta = (function ($) {
         }
 
         number = Number(text);
-        return number >= 1 && number <= MAX_DIMENSION && Math.floor(number) === number
-            ? number
-            : null;
+        return number <= MAX_DIMENSION ? number : null;
     }
 
     function parseMeta(value, source) {
@@ -57,6 +55,7 @@ var VOID_BannerMeta = (function ($) {
         var probeTimer = null;
         var probeImage = null;
         var probeToken = 0;
+        var activeSource = '';
         var controller;
 
         if (instance || !$banner.length || !$meta.length) {
@@ -100,6 +99,7 @@ var VOID_BannerMeta = (function ($) {
 
         function cancelProbe() {
             probeToken++;
+            activeSource = '';
             if (probeTimer !== null) {
                 window.clearTimeout(probeTimer);
                 probeTimer = null;
@@ -116,6 +116,9 @@ var VOID_BannerMeta = (function ($) {
 
             probeTimer = null;
             if (token !== probeToken || normalizeSource($banner.val()) !== source) {
+                if (token === probeToken) {
+                    activeSource = '';
+                }
                 return;
             }
 
@@ -128,6 +131,7 @@ var VOID_BannerMeta = (function ($) {
                 }
 
                 probeImage = null;
+                activeSource = '';
                 image.onload = null;
                 image.onerror = null;
                 if (succeeded) {
@@ -149,16 +153,21 @@ var VOID_BannerMeta = (function ($) {
         }
 
         function scheduleProbe() {
-            var source;
+            var source = normalizeSource($banner.val());
             var token;
 
-            cancelProbe();
             clearStaleMeta();
-            source = normalizeSource($banner.val());
             if (!source || parseMeta($meta.val(), source) || typeof window.Image !== 'function') {
+                cancelProbe();
                 return false;
             }
 
+            if (activeSource === source && (probeTimer !== null || probeImage !== null)) {
+                return true;
+            }
+
+            cancelProbe();
+            activeSource = source;
             token = probeToken;
             probeTimer = window.setTimeout(function () {
                 startProbe(source, token);

@@ -4,17 +4,21 @@ VOID_Util = {
         var previous = null;
 
         return function () {
-            var now = +new Date();
+            var now = Date.now();
 
-            if ( !previous ) previous = now;
+            if (!previous) previous = now;
 
-            if ( now - previous > atleast ) {
+            if (now - previous > atleast) {
+                clearTimeout(timer);
+                timer = null;
                 fn();
                 // 重置上一次开始时间为本次结束时间
                 previous = now;
             } else {
                 clearTimeout(timer);
-                timer = setTimeout(function() {
+                timer = setTimeout(function () {
+                    timer = null;
+                    previous = Date.now();
                     fn();
                 }, delay);
             }
@@ -75,5 +79,27 @@ VOID_Util = {
             return unescape(arr[2]);
         else
             return null;
+    },
+
+    prefersReducedMotion: function () {
+        return !!(window.matchMedia
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    },
+
+    focusWithoutScroll: function (element) {
+        if (!element || typeof element.focus !== 'function') {
+            return;
+        }
+        element.focus({ preventScroll: true });
+    },
+
+    isPrimaryClick: function (event) {
+        return !!(event
+            && !event.defaultPrevented
+            && (typeof event.button !== 'number' || event.button === 0)
+            && !event.metaKey
+            && !event.ctrlKey
+            && !event.shiftKey
+            && !event.altKey);
     }
 };

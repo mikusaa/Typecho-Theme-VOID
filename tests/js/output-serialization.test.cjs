@@ -277,6 +277,37 @@ test('VOID alert stacks, hides, and removes native message elements', () => {
     assert.equal(body.children.includes(existing), true);
 });
 
+test('VOID alert batches all .msg top reads before writing style.top', () => {
+    const { alert, body } = loadAlert();
+    const ops = [];
+    const first = new FakeNode('div', 'one');
+    const second = new FakeNode('div', 'two');
+
+    [first, second].forEach((node, index) => {
+        node.className = 'msg show';
+        node.rectTop = 10 + index * 50;
+        node.getBoundingClientRect = () => {
+            ops.push(`read:${index}`);
+            return { top: node.rectTop };
+        };
+        let topValue = '';
+        Object.defineProperty(node.style, 'top', {
+            configurable: true,
+            get() { return topValue; },
+            set(value) {
+                ops.push(`write:${index}`);
+                topValue = value;
+            }
+        });
+        body.appendChild(node);
+    });
+
+    alert('three');
+    assert.deepEqual(ops, ['read:0', 'read:1', 'write:0', 'write:1']);
+    assert.equal(first.style.top, '60px');
+    assert.equal(second.style.top, '110px');
+});
+
 test('search encodes keywords for PJAX and full navigation', () => {
     const keyword = '中文 a/b?c=1&d=#片段 + 100% "引号"';
     const expected = 'https://blog.example.test/search/' + encodeURIComponent(keyword);

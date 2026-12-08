@@ -50,6 +50,16 @@ scannerAssertSame(strpos($rawText, '</style>'), $rawClosing[0], 'raw-text 只匹
 
 scannerAssertSame(null, VOID_Content_HtmlScanner::findTokenEnd('正文 < 3', 3), '异常小于号不是 HTML 标签');
 scannerAssertSame(8, VOID_Content_HtmlScanner::findTokenEnd('<a title=', 0), '未闭合标签安全延伸到输入末尾');
+scannerAssertSame(13, VOID_Content_HtmlScanner::findTokenEnd('<a title="abc>', 0), '未闭合引号延伸到输入末尾');
+scannerAssertSame(13, VOID_Content_HtmlScanner::findTokenEnd('<!-- a > b -->x', 0), '注释正确找到 --> 边界');
+scannerAssertSame(14, VOID_Content_HtmlScanner::findTokenEnd('<![CDATA[a>b]]>x', 0), 'CDATA 正确找到 ]]> 边界');
+scannerAssertSame(10, VOID_Content_HtmlScanner::findTokenEnd('<?xml a>b?>x', 0), '处理指令正确找到 ?> 边界');
+scannerAssertSame(null, VOID_Content_HtmlScanner::findTokenEnd('</ 123>', 0), '非法结束标签返回 null');
+scannerAssertSame(6, VOID_Content_HtmlScanner::findTokenEnd('</ div>x', 0), '带空白的结束标签正确定位');
+$edgeAttrs = VOID_Content_HtmlScanner::parseAttributes('<img / width=120 alt="" data-x="unclosed');
+scannerAssertSame('120', $edgeAttrs['width'], '无引号属性正确解析');
+scannerAssertSame('', $edgeAttrs['alt'], '空引号属性保留空字符串');
+scannerAssertSame('unclosed', $edgeAttrs['data-x'], '未闭合引号属性安全截取到末尾');
 scannerAssertSame(null, VOID_Content_HtmlScanner::parseTag('<!-- <div> -->'), '注释不会被误识别为元素');
 scannerAssertSame(
     array('name' => 'img', 'closing' => false, 'selfClosing' => true),

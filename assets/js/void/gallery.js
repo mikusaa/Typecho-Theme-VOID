@@ -1,6 +1,7 @@
 var VOID_Gallery = {
     root: null,
     sets: [],
+    setLeadNodes: [],
     rows: [],
     resizeObserver: null,
     resizeHandler: null,
@@ -156,18 +157,6 @@ var VOID_Gallery = {
         return 4 / 3;
     },
 
-    focusWithoutScroll: function (element) {
-        if (!element || typeof element.focus !== 'function') {
-            return;
-        }
-
-        try {
-            element.focus({ preventScroll: true });
-        } catch (error) {
-            element.focus();
-        }
-    },
-
     getViewportHeight: function () {
         return window.innerHeight
             || (document.documentElement && document.documentElement.clientHeight)
@@ -284,7 +273,36 @@ var VOID_Gallery = {
         }
     },
 
+    computeLeadNodes: function (root, sets) {
+        var children = root ? Array.prototype.slice.call(root.children) : [];
+        var leadNodesBySet = [];
+        var lastHeadingIndex = -1;
+        var setPos = 0;
+        var index;
+
+        for (index = 0; index < children.length && setPos < sets.length; index++) {
+            var child = children[index];
+            if (child.hasAttribute && child.hasAttribute('data-void-gallery-set')) {
+                if (child === sets[setPos]) {
+                    leadNodesBySet.push(lastHeadingIndex >= 0 ? children.slice(lastHeadingIndex, index) : []);
+                    setPos += 1;
+                }
+                lastHeadingIndex = -1;
+            } else if (child.tagName && /^H[2-6]$/.test(child.tagName.toUpperCase())) {
+                lastHeadingIndex = index;
+            }
+        }
+        while (leadNodesBySet.length < sets.length) {
+            leadNodesBySet.push([]);
+        }
+        return leadNodesBySet;
+    },
+
     getLeadNodesForSet: function (set) {
+        var setPos = this.sets.indexOf(set);
+        if (setPos >= 0 && this.setLeadNodes.length === this.sets.length) {
+            return this.setLeadNodes[setPos];
+        }
         var children = Array.prototype.slice.call(this.root.children);
         var setIndex = children.indexOf(set);
         var previousSetIndex = -1;
@@ -426,6 +444,7 @@ var VOID_Gallery = {
 
     applyProgressiveVisibility: function (animate) {
         var visibleRowCount = this.getVisibleRowCount(this.revealedItemCount);
+        var visibleSets = {};
         var index;
 
         for (index = 0; index < this.hiddenLeadNodes.length; index++) {
@@ -438,34 +457,31 @@ var VOID_Gallery = {
         this.hiddenSets = [];
 
         for (index = 0; index < this.rows.length; index++) {
-            var row = this.rows[index].element;
+            var rowRecord = this.rows[index];
+            var row = rowRecord.element;
             var wasHidden = !!row.hidden;
             row.hidden = index >= visibleRowCount;
             row.classList.remove('is-revealing');
             if (animate && wasHidden && !row.hidden) {
                 row.classList.add('is-revealing');
             }
+            if (!row.hidden && typeof rowRecord.setIndex === 'number' && rowRecord.setIndex >= 0) {
+                visibleSets[rowRecord.setIndex] = true;
+            }
         }
 
         for (index = 0; index < this.sets.length; index++) {
             var set = this.sets[index];
-            var hasVisibleRow = false;
-            var rowIndex;
-
-            for (rowIndex = 0; rowIndex < this.rows.length; rowIndex++) {
-                if (this.rows[rowIndex].set === set && !this.rows[rowIndex].element.hidden) {
-                    hasVisibleRow = true;
-                    break;
-                }
-            }
-            if (hasVisibleRow) {
+            if (visibleSets[index]) {
                 set.hidden = false;
                 continue;
             }
 
             set.hidden = true;
             this.hiddenSets.push(set);
-            var leadNodes = this.getLeadNodesForSet(set);
+            var leadNodes = this.setLeadNodes.length === this.sets.length
+                ? this.setLeadNodes[index]
+                : this.getLeadNodesForSet(set);
             var leadIndex;
             for (leadIndex = 0; leadIndex < leadNodes.length; leadIndex++) {
                 if (!leadNodes[leadIndex].hidden) {
@@ -510,7 +526,7 @@ var VOID_Gallery = {
     revealMore: function (event) {
         var visibleRowCount = this.getVisibleRowCount(this.revealedItemCount);
         var firstNewRow = this.rows[visibleRowCount];
-        var firstNewLink = firstNewRow && firstNewRow.element.querySelector
+        var firstNewLink = firstNewRow
             ? firstNewRow.element.querySelector('a[data-void-image-zoom]') : null;
         var end = this.getRowEndForHeight(
             visibleRowCount,
@@ -708,13 +724,15 @@ var VOID_Gallery = {
         this.unwrapFigureParagraphs(root);
         this.removePhotoSeparators(root);
         this.sets = this.createSets(root);
+        this.setLeadNodes = this.computeLeadNodes(root, this.sets);
     },
 
-    layoutSet: function (set) {
-        var width = set.clientWidth;
+    layoutSet: function (set, preMeasuredWidth, preMeasuredViewportWidth, setIndex) {
+        var width = typeof preMeasuredWidth === 'number' ? preMeasuredWidth : set.clientWidth;
+        var resolvedSetIndex = typeof setIndex === 'number' ? setIndex : this.sets.indexOf(set);
         var figures;
         var ratios = [];
-        var fragment;
+        var rowsFragment;
         var activeElement;
         var restoreFocus;
         var viewportWidth;
@@ -732,21 +750,20 @@ var VOID_Gallery = {
             return;
         }
 
-        fragment = document.createDocumentFragment();
         activeElement = document.activeElement;
         restoreFocus = activeElement && set.contains(activeElement);
 
         for (index = 0; index < figures.length; index++) {
             ratios.push(this.getFigureRatio(figures[index]));
-            fragment.appendChild(figures[index]);
         }
         while (set.firstChild) {
             set.removeChild(set.firstChild);
         }
 
-        viewportWidth = window.innerWidth || document.documentElement.clientWidth || width;
+        viewportWidth = preMeasuredViewportWidth || window.innerWidth || document.documentElement.clientWidth || width;
         options = this.getLayoutOptions(width, viewportWidth);
         rows = this.calculateRows(ratios, width, options);
+        rowsFragment = document.createDocumentFragment();
         for (index = 0; index < rows.length; index++) {
             var rowData = rows[index];
             var row = document.createElement('div');
@@ -761,28 +778,35 @@ var VOID_Gallery = {
                 figure.style.setProperty('--void-gallery-item-height', Math.max(1, rowData.height) + 'px');
                 row.appendChild(figure);
             }
-            set.appendChild(row);
+            rowsFragment.appendChild(row);
             this.rows.push({
                 element: row,
                 set: set,
+                setIndex: resolvedSetIndex,
                 height: rowData.height,
                 gap: options.gap,
                 itemCount: rowData.widths.length
             });
         }
+        set.appendChild(rowsFragment);
 
         if (restoreFocus) {
-            this.focusWithoutScroll(activeElement);
+            VOID_Util.focusWithoutScroll(activeElement);
         }
     },
 
     layout: function () {
+        var widths = [];
+        var viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
         var index;
 
         this.clearProgressiveVisibility();
         this.rows = [];
         for (index = 0; index < this.sets.length; index++) {
-            this.layoutSet(this.sets[index]);
+            widths.push(this.sets[index].clientWidth);
+        }
+        for (index = 0; index < this.sets.length; index++) {
+            this.layoutSet(this.sets[index], widths[index], viewportWidth, index);
         }
         this.refreshProgressiveDisplay();
     },
@@ -836,9 +860,6 @@ var VOID_Gallery = {
         var restoreFocus;
 
         this.destroy();
-        if (typeof document.querySelector !== 'function') {
-            return;
-        }
         root = document.querySelector('[data-void-gallery]');
         if (!root) {
             return;
@@ -859,7 +880,7 @@ var VOID_Gallery = {
         this.promoteFirstImage();
         this.layout();
         if (restoreFocus && document.activeElement !== activeElement) {
-            this.focusWithoutScroll(activeElement);
+            VOID_Util.focusWithoutScroll(activeElement);
         }
         root.classList.add('is-ready');
         this.observedWidth = root.clientWidth;
@@ -872,14 +893,11 @@ var VOID_Gallery = {
             if (generation !== self.generation || root !== self.root || !self.isContentImage(target)) {
                 return;
             }
-            if (root.contains && !root.contains(target)) {
+            if (!root.contains(target)) {
                 return;
             }
-            figure = target.parentNode;
-            while (figure && figure !== root && !self.isImageFigure(figure)) {
-                figure = figure.parentNode;
-            }
-            dimensions = figure && figure !== root
+            figure = target.closest('figure[data-void-image-item]');
+            dimensions = figure && figure !== root && root.contains(figure)
                 ? VOID_PhotoSets.resolveDimensions(figure, target) : null;
             if (dimensions && dimensions.source === 'semantic') {
                 return;
@@ -908,17 +926,22 @@ var VOID_Gallery = {
         this.resizeHandler = function () {
             var viewportHeight;
             var width;
+            var widthChanged = false;
 
             if (generation !== self.generation || root !== self.root) {
                 return;
             }
             viewportHeight = self.getViewportHeight();
-            width = root.clientWidth;
-            if (Math.abs(width - self.observedWidth) < 0.5
-                && Math.abs(viewportHeight - self.observedViewportHeight) < 1) {
+            if (!self.resizeObserver) {
+                width = root.clientWidth;
+                if (Math.abs(width - self.observedWidth) >= 0.5) {
+                    self.observedWidth = width;
+                    widthChanged = true;
+                }
+            }
+            if (!widthChanged && Math.abs(viewportHeight - self.observedViewportHeight) < 1) {
                 return;
             }
-            self.observedWidth = width;
             self.observedViewportHeight = viewportHeight;
             self.scheduleLayout(generation);
         };
@@ -977,6 +1000,7 @@ var VOID_Gallery = {
 
         this.root = null;
         this.sets = [];
+        this.setLeadNodes = [];
         this.rows = [];
         this.observedWidth = 0;
         this.observedViewportHeight = 0;

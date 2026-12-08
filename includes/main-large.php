@@ -13,7 +13,7 @@ $setting = $GLOBALS['VOIDSetting'];
 ?>
 
 <main id="pjax-container" class="main-excerpt">
-    <script>document.querySelector('body>header').classList.remove('force-dark')</script>
+    <script>(function(header){if(header){header.classList.remove('force-dark','no-banner');}}(document.querySelector('body>header')));</script>
     <title hidden>
         <?php Contents::title($this); ?>
     </title>
@@ -37,7 +37,7 @@ $setting = $GLOBALS['VOIDSetting'];
             (function(){
                 VOID_Ui.loadBackgroundImage(
                     document.getElementById('bg'),
-                    <?php echo json_encode((string) $this->fields->banner, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>
+                    <?php echo Utils::encodeJsonForHtml((string) $this->fields->banner, '""'); ?>
                 );
             })();
         </script>

@@ -466,15 +466,33 @@ $headWidget = new OutputSerializationWidget('post', outputSerializationWidgetVal
 $headHtml = $headWidget->render(dirname(__DIR__, 2) . '/includes/head.php');
 outputSerializationAssertNotContains('</script><script id="injected">', $headHtml, 'head 输出不允许攻击载荷创建新 script 元素');
 outputSerializationAssertContains(
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    $headHtml,
+    'viewport 元标签允许移动端双指缩放'
+);
+outputSerializationAssertNotContains('maximum-scale=1', $headHtml, 'viewport 元标签不再限制最大缩放比例');
+outputSerializationAssertContains(
     '<link rel="preload" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/open-sans/5.3.0-r1/files/open-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin="anonymous">',
     $headHtml,
     'Open Sans Latin 可变字体在首屏预加载'
 );
 outputSerializationAssertContains(
-    '<link rel="stylesheet" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/open-sans/5.3.0-r1/wght.css">',
+    '<link rel="stylesheet" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/open-sans/5.3.0-r1/wght.css" media="print" onload="this.media=\'all\'">',
     $headHtml,
-    'Open Sans 本地样式常驻加载'
+    'Open Sans 本地样式以非阻塞方式常驻加载'
 );
+outputSerializationAssertContains(
+    '<noscript><link rel="stylesheet" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/open-sans/5.3.0-r1/wght.css"></noscript>',
+    $headHtml,
+    'Open Sans 提供 noscript 回退'
+);
+outputSerializationAssertSame(
+    true,
+    strpos($headHtml, '/assets/bundle.css') < strpos($headHtml, '/assets/VOID.css')
+        && strpos($headHtml, '/assets/VOID.css') < strpos($headHtml, '/assets/fonts/fontsource/open-sans/5.3.0-r1/wght.css'),
+    '核心样式 bundle.css 与 VOID.css 先于 Fontsource 字体样式输出'
+);
+outputSerializationAssertNotContains('/assets/bundle-header.js', $headHtml, 'head 不再同步阻塞加载 bundle-header.js');
 outputSerializationAssertNotContains('<link id="stylesheet_noto"', $headHtml, '默认 Sans 模式不加载 Noto Serif SC 样式');
 outputSerializationAssertNotContains('/assets/fonts/fontsource/fira-code/', $headHtml, '默认关闭 Fira Code 时不加载其样式');
 outputSerializationAssertNotContains('fonts.googleapis', $headHtml, '主题 head 不再输出 Google Fonts 请求');
@@ -530,9 +548,14 @@ $GLOBALS['VOIDSetting']['enableMath'] = false;
 $GLOBALS['VOIDSetting']['serifincontent'] = true;
 $serifHead = $headWidget->render(dirname(__DIR__, 2) . '/includes/head.php');
 outputSerializationAssertContains(
-    '<link id="stylesheet_noto" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/noto-serif-sc/5.3.0-r1/wght.css" rel="stylesheet">',
+    '<link id="stylesheet_noto" rel="stylesheet" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/noto-serif-sc/5.3.0-r1/wght.css" media="print" onload="this.media=\'all\'">',
     $serifHead,
-    '后台默认 Serif 时首屏加载 Noto Serif SC 本地样式'
+    '后台默认 Serif 时首屏以非阻塞方式加载 Noto Serif SC 本地样式'
+);
+outputSerializationAssertContains(
+    '<noscript><link rel="stylesheet" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/noto-serif-sc/5.3.0-r1/wght.css"></noscript>',
+    $serifHead,
+    'Noto Serif SC 提供 noscript 回退'
 );
 
 $_COOKIE['serif'] = '1';
@@ -550,9 +573,14 @@ $GLOBALS['VOIDSetting']['serifincontent'] = false;
 $GLOBALS['VOIDSetting']['useFiraCodeFont'] = true;
 $firaHead = $headWidget->render(dirname(__DIR__, 2) . '/includes/head.php');
 outputSerializationAssertContains(
-    '<link href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/fira-code/5.3.0-r1/400.css" rel="stylesheet">',
+    '<link rel="stylesheet" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/fira-code/5.3.0-r1/400.css" media="print" onload="this.media=\'all\'">',
     $firaHead,
-    '启用 Fira Code 时加载本地样式'
+    '启用 Fira Code 时以非阻塞方式加载本地样式'
+);
+outputSerializationAssertContains(
+    '<noscript><link rel="stylesheet" href="https://example.test/usr/themes/VOID/assets/fonts/fontsource/fira-code/5.3.0-r1/400.css"></noscript>',
+    $firaHead,
+    'Fira Code 提供 noscript 回退'
 );
 outputSerializationAssertContains('font-family: "Fira Code"', $firaHead, '代码字体使用 Fontsource 字体族名');
 
@@ -595,6 +623,39 @@ outputSerializationAssertContains('name="twitter:card"', $noTwitterHead, '未设
 $GLOBALS['VOIDSetting']['twitterId'] = $attackPayload;
 Helper::$options = $subdirectoryOptions;
 
+$GLOBALS['VOIDSetting']['desktopBannerHeight'] = 0;
+$GLOBALS['VOIDSetting']['mobileBannerHeight'] = 0;
+$zeroHeightHead = $headWidget->render(dirname(__DIR__, 2) . '/includes/head.php');
+outputSerializationAssertContains(
+    '@media screen and (min-width: 768px)',
+    $zeroHeightHead,
+    '桌面头图高度为 0 时仍输出桌面媒体查询'
+);
+outputSerializationAssertContains(
+    '@media screen and (max-width: 767px)',
+    $zeroHeightHead,
+    '移动头图高度媒体查询使用 max-width: 767px 避免与 768px 重叠'
+);
+outputSerializationAssertSame(
+    2,
+    substr_count($zeroHeightHead, 'main>.lazy-wrap{min-height: 0vh;}'),
+    '桌面与移动头图高度为 0 时均正确输出 0vh'
+);
+$GLOBALS['VOIDSetting']['desktopBannerHeight'] = '';
+$GLOBALS['VOIDSetting']['mobileBannerHeight'] = '';
+
+$mainLargeSource = file_get_contents(dirname(__DIR__, 2) . '/includes/main-large.php');
+outputSerializationAssertContains(
+    "header.classList.remove('force-dark','no-banner')",
+    $mainLargeSource,
+    'main-large 同时移除 force-dark 与 no-banner 并校验 header 存在'
+);
+outputSerializationAssertContains(
+    "Utils::encodeJsonForHtml((string) \$this->fields->banner, '\"\"')",
+    $mainLargeSource,
+    'main-large 使用 Utils::encodeJsonForHtml 序列化封面地址'
+);
+
 $safeLinkCases = array(
     array('https://example.test/about', 'https://example.test/about', 'HTTPS 导航链接保留'),
     array('/about/', '/about/', '站内相对地址保留'),
@@ -604,6 +665,11 @@ $safeLinkCases = array(
     array('&#106;avascript:alert(1)', null, '实体编码的 javascript: 被拒绝'),
     array('data:text/html,<b>x</b>', null, 'data: 链接被拒绝'),
     array('mailto:a@example.test"onmouseover=x', null, '带引号的 mailto: 被拒绝'),
+    array("mailto:a@example.test\x00", null, '含 NUL 控制字符的 mailto: 被拒绝'),
+    array("mailto:a@example.test\r\nbcc:x", null, '含换行的 mailto: 被拒绝'),
+    array("mailto:a\x7f@example.test", null, '含 DEL 控制字符的 mailto: 被拒绝'),
+    array("mailto:a\xC2\x85@example.test", null, '含 C1 控制字符的 mailto: 被拒绝'),
+    array("mailto:a\xFF@example.test", null, '含非法 UTF-8 字节的 mailto: 被拒绝'),
     array(null, null, '缺少链接时返回 null')
 );
 foreach ($safeLinkCases as $case) {
@@ -615,6 +681,17 @@ outputSerializationAssertSame(2, substr_count($headerSource, "Utils::getSafeLink
 outputSerializationAssertSame(0, substr_count($headerSource, "Utils::escapeHtml(\$item['link'])"), '导航不再直接输出未校验的链接');
 outputSerializationAssertContains("Utils::getSafeLinkUrl(isset(\$link['href']) ? \$link['href'] : null)", $footerSource, '社交链接校验协议');
 outputSerializationAssertNotContains("Utils::escapeHtml(\$link['href'])", $footerSource, '社交链接不再直接输出未校验的地址');
+outputSerializationAssertContains(
+    "<script defer src=\"<?php Utils::indexTheme('/assets/service-worker-registration.js'); ?>\"></script>",
+    $footerSource,
+    'footer 以 defer 加载 Service Worker 注册脚本'
+);
+outputSerializationAssertSame(
+    true,
+    strpos($footerSource, '/assets/bundle-header.js') !== false
+        && strpos($footerSource, '/assets/bundle-header.js') < strpos($footerSource, '/assets/bundle.js'),
+    'footer 在 bundle.js 之前加载 bundle-header.js'
+);
 
 $GLOBALS['VOIDSetting'] = array('defaultBanner' => $attackBannerUrl);
 $ldjsonTemplate = dirname(__DIR__, 2) . '/includes/ldjson.php';

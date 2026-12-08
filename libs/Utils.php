@@ -7,9 +7,14 @@
  * @author      熊猫小A
  * @version     2019-01-15 0.01
  */
+if (!defined('__TYPECHO_ROOT_DIR__')) {
+    exit;
+}
 
 class Utils
 {
+    private const MOBILE_UA_PATTERN = '/(mobile|nokia|sony|ericsson|mot|samsung|htc|sgh|lg|sharp|sie-|philips|panasonic|alcatel|lenovo|iphone|ipod|blackberry|meizu|android|netfront|symbian|ucweb|windowsce|palm|operamini|operamobi|openwave|nexusone|cldc|midp|wap)/i';
+
     /**
      * 捕获 Typecho 输出方法的结果，并保留其插件钩子
      *
@@ -318,22 +323,23 @@ class Utils
      * 界面大小风格
      * 1: 14px, 2: 16px, 3: 18px, 4: 20px, 5: 22px
      */
-    public static function getTextSize($setting) {
-        $default = isset($setting['defaultFontSize']) ? $setting['defaultFontSize'] : 3;
-        $value = isset($_COOKIE['textsize']) ? $_COOKIE['textsize'] : $default;
+    public static function getTextSize($setting)
+    {
+        $candidates = array();
+        if (isset($_COOKIE['textsize'])) {
+            $candidates[] = $_COOKIE['textsize'];
+        }
+        if (isset($setting['defaultFontSize'])) {
+            $candidates[] = $setting['defaultFontSize'];
+        }
 
-        if (is_int($value) && $value >= 1 && $value <= 5) {
-            return $value;
-        }
-        if (is_string($value) && preg_match('/^[1-5]$/D', $value)) {
-            return (int) $value;
-        }
-
-        if (is_int($default) && $default >= 1 && $default <= 5) {
-            return $default;
-        }
-        if (is_string($default) && preg_match('/^[1-5]$/D', $default)) {
-            return (int) $default;
+        foreach ($candidates as $candidate) {
+            if (is_int($candidate) && $candidate >= 1 && $candidate <= 5) {
+                return $candidate;
+            }
+            if (is_string($candidate) && preg_match('/^[1-5]$/D', $candidate)) {
+                return (int) $candidate;
+            }
         }
 
         return 3;
@@ -345,24 +351,28 @@ class Utils
      * @return bool
      */
     public static function isMobile()
-    { 
-        if (isset ($_SERVER['HTTP_X_WAP_PROFILE'])){
-            return TRUE;
+    {
+        if (isset($_SERVER['HTTP_X_WAP_PROFILE'])) {
+            return true;
         }
-        
-        if (isset ($_SERVER['HTTP_USER_AGENT'])) {
-            $clientkeywords = array ('mobile','nokia','sony','ericsson','mot','samsung','htc','sgh','lg','sharp','sie-','philips','panasonic','alcatel','lenovo','iphone','ipod','blackberry','meizu','android','netfront','symbian','ucweb','windowsce','palm','operamini','operamobi','openwave','nexusone','cldc','midp','wap'); 
-            $userAgent = $_SERVER['HTTP_USER_AGENT'] ?? '';
-            if (preg_match("/(" . implode('|', $clientkeywords) . ")/i", strtolower($userAgent))){
-                return TRUE;
+
+        if (isset($_SERVER['HTTP_USER_AGENT'])
+            && preg_match(self::MOBILE_UA_PATTERN, $_SERVER['HTTP_USER_AGENT'])) {
+            return true;
+        }
+
+        if (isset($_SERVER['HTTP_ACCEPT'])) {
+            $accept = $_SERVER['HTTP_ACCEPT'];
+            $wmlPos = strpos($accept, 'vnd.wap.wml');
+            if ($wmlPos !== false) {
+                $htmlPos = strpos($accept, 'text/html');
+                if ($htmlPos === false || $wmlPos < $htmlPos) {
+                    return true;
+                }
             }
         }
-        if (isset ($_SERVER['HTTP_ACCEPT'])){
-            if ((strpos($_SERVER['HTTP_ACCEPT'], 'vnd.wap.wml') !== FALSE) && (strpos($_SERVER['HTTP_ACCEPT'], 'text/html') === FALSE || (strpos($_SERVER['HTTP_ACCEPT'], 'vnd.wap.wml') < strpos($_SERVER['HTTP_ACCEPT'], 'text/html')))){
-                return TRUE;
-            }
-        }
-        return FALSE;
+
+        return false;
     }
 
     /**
@@ -423,13 +433,8 @@ class Utils
         $modifiedTimestamp = 0;
 
         if (is_object($archive)) {
-            $supportsMagicProperties = method_exists($archive, '__get');
-            $createdValue = property_exists($archive, 'created') || $supportsMagicProperties
-                ? $archive->created
-                : null;
-            $modifiedValue = property_exists($archive, 'modified') || $supportsMagicProperties
-                ? $archive->modified
-                : null;
+            $createdValue = $archive->created ?? null;
+            $modifiedValue = $archive->modified ?? null;
             if (is_numeric($createdValue)) {
                 $createdTimestamp = (int) $createdValue;
             }
@@ -459,20 +464,8 @@ class Utils
             return false;
         }
 
-        if (!property_exists($archive, 'fields') && !method_exists($archive, '__get')) {
-            return false;
-        }
-
-        $fields = $archive->fields;
-        if (!is_object($fields)) {
-            return false;
-        }
-
-        if (!property_exists($fields, 'showOutdated') && !method_exists($fields, '__get')) {
-            return false;
-        }
-
-        return '1' === $fields->showOutdated;
+        $fields = $archive->fields ?? null;
+        return is_object($fields) && '1' === ($fields->showOutdated ?? null);
     }
 
     /**
@@ -483,7 +476,7 @@ class Utils
     public static function getBuildTime()
     {
         $db = \Typecho\Db::get();
-        $content = $db->fetchRow($db->select()->from('table.contents')
+        $content = $db->fetchRow($db->select('table.contents.created')->from('table.contents')
             ->where('table.contents.status = ?', 'publish')
             ->where('table.contents.password IS NULL')
             ->order('table.contents.created', \Typecho\Db::SORT_ASC)
@@ -539,27 +532,13 @@ class Utils
      */
     public static function hasVOIDPlugin($req)
     {
-        if (!self::isPluginAvailable('VOID')
-            || !class_exists('VOID_Plugin')
-            || !property_exists('VOID_Plugin', 'VERSION')) {
+        if (!self::isPluginAvailable('VOID') || !class_exists('VOID_Plugin')) {
             return false;
         }
 
         try {
-            $versionProperty = new ReflectionProperty('VOID_Plugin', 'VERSION');
-        } catch (ReflectionException $error) {
-            return false;
-        }
-
-        if (!$versionProperty->isPublic() || !$versionProperty->isStatic()) {
-            return false;
-        }
-
-        try {
-            $versionValue = $versionProperty->getValue();
-        } catch (Exception $error) {
-            return false;
-        } catch (Error $error) {
+            $versionValue = VOID_Plugin::$VERSION;
+        } catch (Throwable) {
             return false;
         }
 
@@ -600,23 +579,8 @@ class Utils
      */
     public static function normalizeColorScheme($value)
     {
-        if (defined('__TYPECHO_ROOT_DIR__')) {
-            require_once __DIR__ . '/Settings/bootstrap.php';
-            if (class_exists('VOID_Settings_Resolver', false)) {
-                return VOID_Settings_Resolver::normalizeColorScheme($value);
-            }
-        }
-
-        // Keep this small CLI-safe fallback for callers that load Utils alone.
-        if (is_int($value)) {
-            $mode = $value;
-        } elseif (is_string($value) && preg_match('/^[123]$/D', $value)) {
-            $mode = intval($value);
-        } else {
-            return 3;
-        }
-
-        return in_array($mode, array(1, 2, 3), true) ? $mode : 3;
+        require_once __DIR__ . '/Settings/bootstrap.php';
+        return VOID_Settings_Resolver::normalizeColorScheme($value);
     }
 
     /**
@@ -696,8 +660,13 @@ class Utils
         }
 
         if (is_string($value)) {
+            if (preg_match('//u', $value) !== 1
+                || preg_match('/[\x{0000}-\x{001F}\x{007F}-\x{009F}]/u', $value) !== 0) {
+                return null;
+            }
+
             $value = trim($value);
-            if (preg_match('/^mailto:[^\s"\'<>\\\\]+$/iD', $value) === 1) {
+            if (preg_match('/^mailto:[^\s"\'<>\\\\]+$/iuD', $value) === 1) {
                 return $value;
             }
         }

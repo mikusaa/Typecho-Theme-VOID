@@ -149,7 +149,9 @@ foreach (array(
     'https://img.example/a.jpg#vwid=1920',
     'https://img.example/a.jpg#vwid=1920&vhei=0',
     'https://img.example/a.jpg#vwid=abc&vhei=1080',
-    'https://img.example/a.jpg#vwid=1920x&vhei=1080'
+    'https://img.example/a.jpg#vwid=1920x&vhei=1080',
+    'https://img.example/a.jpg#vwid=100001&vhei=1080',
+    'https://img.example/a.jpg#vwid=9999999&vhei=1080'
 ) as $invalidDimensionSrc) {
     $invalidDimensions = Contents::parseImages('<img src="' . $invalidDimensionSrc . '" alt="x">');
     assertImageNotContains('data-void-image-width=', $invalidDimensions, '残缺或非法尺寸不输出语义宽度');
@@ -235,6 +237,11 @@ $protected = Contents::parseImages('<code><img src="/code.jpg" alt="code"></code
 assertImageContains('<code><img src="/code.jpg" alt="code"></code>', $protected, '代码区域内的图片标签保持原文');
 assertImageSame(1, substr_count($protected, 'data-void-image-item'), '代码区域外图片仍正常解析');
 
+$scriptProtected = Contents::parseImages('<script>const html = "<code><img src=\\"/fake.jpg\\">";</script><img src="/after-script.jpg" alt="后图">');
+assertImageContains('<script>const html = "<code><img src=\\"/fake.jpg\\">";</script>', $scriptProtected, 'script 内的伪 code 和 img 标签原样保留');
+assertImageContains('src="/after-script.jpg"', $scriptProtected, 'script 内伪 code 标签不污染后续图片解析');
+assertImageSame(1, substr_count($scriptProtected, 'data-void-image-item'), '只解析 script 之后的真实图片');
+
 resetImageSettings();
 $GLOBALS['VOIDSetting']['lazyload'] = true;
 $oneFigure = Contents::parseImages('<img src="/one.jpg#vwid=900&vhei=600" alt="一张">');
@@ -316,6 +323,18 @@ assertImageSame(
     '[photoshop]设计[/photoshop][photos-note]说明[/photos-note]',
     Contents::excerptEx('[photoshop]设计[/photoshop][photos-note]说明[/photos-note]', null, null),
     '摘要不误删名称相近的 shortcode'
+);
+
+$scriptFakePhotos = '<script>const s = \'<div class="photos"><p>fake</p>\';</script><div class="photos"><p>real</p></div><p>保留</p>';
+assertImageSame(
+    '<script>const s = \'<div class="photos"><p>fake</p>\';</script><p>保留</p>',
+    Contents::excerptEx($scriptFakePhotos, null, null),
+    '摘要解包跳过 script 内的伪 photos div，不截断后续内容'
+);
+assertImageSame(
+    '<script>const s = \'<div class="photos"><p>fake</p>\';</script><p>real</p><p>保留</p>',
+    Contents::contentEx($scriptFakePhotos, $feedWidget, null),
+    'Feed 解包跳过 script 内的伪 photos div 并正常解包后续真实图集'
 );
 
 assertImageSame('', Contents::parseImages(''), '空图片内容保持不变');

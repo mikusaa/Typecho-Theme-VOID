@@ -9,7 +9,9 @@ header{
     top: 0;
     left: 0;
     width: 100%;
-    transition: $animationTime-slow $animationTimingFunc all;
+    transition: $animationTime-slow $animationTimingFunc transform,
+                $animationTime-slow $animationTimingFunc background-color,
+                $animationTime-slow $animationTimingFunc box-shadow;
     &.headroom--pinned{
         transform: translateY(0);
     }
@@ -45,7 +47,8 @@ header{
                 justify-content: center;
                 align-items: center;
                 padding: 0.3rem 0.55rem;
-                transition: 0.3s $animationTimingFunc all;
+                transition: 0.3s $animationTimingFunc color,
+                            0.3s $animationTimingFunc background-color;
                 color: $headerTextColor;
                 height: 100%;
                 @media screen and (min-width: 1024.5px) {
@@ -61,7 +64,6 @@ header{
                 }
                 &.brand{
                     font-weight: 600;
-                    margin-right: 1rem;
                     font-size: 1.7rem;
                     letter-spacing: 0.075rem;
                     position: absolute;
@@ -90,7 +92,6 @@ header{
                 @media screen and (max-width: 767px){
                     &.brand{
                         font-size: 1.5rem;
-                        margin-right: 0;
                     }
                     &:not(.brand){
                         display: none;
@@ -98,15 +99,12 @@ header{
                     &.toggle{
                         display: flex;
                         position: absolute;
-                        left: 1rem;
-                        @media screen and (max-width: 767px) {
-                            left: 0;
-                        }
+                        left: 0;
                     }
                     &#toggle-setting {
                         display: flex;
                         position: absolute;
-                        right: 1.75rem;;
+                        right: 1.75rem;
                         font-size: 1.4rem;
                         line-height: 1.7;
                     }
@@ -115,9 +113,9 @@ header{
             span.dropdown{
                 position: relative;
                 cursor: pointer;
-                transition: 0.3s $animationTimingFunc all;
                 ul{
-                    transition: 0.3s $animationTimingFunc all;
+                    transition: 0.3s $animationTimingFunc background-color,
+                                0.3s $animationTimingFunc box-shadow;
                     position: absolute;
                     display: none;
                     list-style: none;
@@ -134,7 +132,7 @@ header{
                     li{
                         text-align: left;
                         padding: 0.5em;
-                        transition: 0.3s all;
+                        transition: 0.3s color;
                         white-space: nowrap;
                         &:hover{
                             color: $headerTextColor-highlight;
@@ -162,7 +160,7 @@ header{
                     height: 1.5rem;
                     padding: 0.85rem;
                     padding-left: 3rem;
-                    transition: 0.3s $animationTimingFunc all;
+                    transition: 0.3s $animationTimingFunc width;
                     outline: none;
                     background: none;
                     border: solid 1px $headerTextColor;
@@ -197,7 +195,9 @@ header{
         position: absolute;
         top: 100%;
         left: 0;
-        transition: 0.3s $animationTimingFunc all;
+        transition: 0.3s $animationTimingFunc transform,
+                    0.3s $animationTimingFunc opacity,
+                    0.3s $animationTimingFunc visibility;
         transform: translateY(-10px);
         visibility: hidden;
         opacity: 0;

@@ -25,7 +25,7 @@ if (isset($_POST['void_action'])) {
     <head>
     <meta charset="<?php $this->options->charset(); ?>">
     <meta name="renderer" content="webkit">
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
     (function () {
         var mode = <?php echo intval($setting['colorScheme']); ?>;
@@ -91,8 +91,17 @@ if (isset($_POST['void_action'])) {
     Utils::index('/action/void?');
     $votePath = ob_get_clean();
     ob_start();
+    Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/wght.css');
+    $openSansStylesheet = ob_get_clean();
+    ob_start();
     Utils::indexTheme('/assets/fonts/fontsource/noto-serif-sc/5.3.0-r1/wght.css');
     $serifFontStylesheet = ob_get_clean();
+    $firaCodeStylesheet = '';
+    if ($setting['useFiraCodeFont']) {
+        ob_start();
+        Utils::indexTheme('/assets/fonts/fontsource/fira-code/5.3.0-r1/400.css');
+        $firaCodeStylesheet = ob_get_clean();
+    }
 
     $voidConfig = VOID_Settings_FrontendConfig::build($setting, array(
         'searchBase' => $searchBase,
@@ -139,18 +148,20 @@ if (isset($_POST['void_action'])) {
     <!--CSS-->
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/files/open-sans-latin-wght-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/void-icon.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
-    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/wght.css'); ?>">
-    <?php if(Utils::isSerif($setting)): ?>
-        <link id="stylesheet_noto" href="<?php echo Utils::escapeHtml($serifFontStylesheet); ?>" rel="stylesheet">
-    <?php endif; ?>
-    <?php if($setting['useFiraCodeFont']): ?>
-        <link href="<?php Utils::indexTheme('/assets/fonts/fontsource/fira-code/5.3.0-r1/400.css'); ?>" rel="stylesheet">
-    <?php endif; ?>
     <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/bundle.css');?>">
     <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID.css');?>">
+    <link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>" media="print" onload="this.media='all'">
+    <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>"></noscript>
+    <?php if(Utils::isSerif($setting)): ?>
+        <link id="stylesheet_noto" rel="stylesheet" href="<?php echo Utils::escapeHtml($serifFontStylesheet); ?>" media="print" onload="this.media='all'">
+        <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($serifFontStylesheet); ?>"></noscript>
+    <?php endif; ?>
+    <?php if($setting['useFiraCodeFont']): ?>
+        <link rel="stylesheet" href="<?php echo Utils::escapeHtml($firaCodeStylesheet); ?>" media="print" onload="this.media='all'">
+        <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($firaCodeStylesheet); ?>"></noscript>
+    <?php endif; ?>
 
     <!--JS-->
-    <script src="<?php Utils::indexTheme('/assets/bundle-header.js'); ?>"></script>
     <script>
     window.VOIDConfig = <?php echo Utils::encodeJsonForHtml($voidConfig, '{}'); ?>;
     </script>
@@ -158,14 +169,14 @@ if (isset($_POST['void_action'])) {
     
     <?php echo $setting['head']; ?>
     <style>
-        <?php if(!empty($setting['desktopBannerHeight'])): ?>
+        <?php if($setting['desktopBannerHeight'] !== ''): ?>
         @media screen and (min-width: 768px){
             main>.lazy-wrap{min-height: <?php echo $setting['desktopBannerHeight']; ?>vh;}
         }
         <?php endif; ?>
 
-        <?php if(!empty($setting['mobileBannerHeight'])): ?>
-        @media screen and (max-width: 768px){
+        <?php if($setting['mobileBannerHeight'] !== ''): ?>
+        @media screen and (max-width: 767px){
             main>.lazy-wrap{min-height: <?php echo $setting['mobileBannerHeight']; ?>vh;}
         }
         <?php endif; ?>

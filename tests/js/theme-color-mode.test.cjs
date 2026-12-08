@@ -61,13 +61,19 @@ class FakeMediaQuery {
     }
 }
 
-function loadThemeEnvironment(mode, prefersDark = false) {
+function loadThemeEnvironment(mode, prefersDark = false, options = {}) {
     const cookies = new Map();
     const colorQuery = new FakeMediaQuery(prefersDark);
-    const reducedMotionQuery = new FakeMediaQuery(true);
+    const reducedMotionQuery = new FakeMediaQuery(
+        options.reducedMotion === undefined ? true : options.reducedMotion
+    );
     const html = { classList: new FakeClassList(), style: {} };
     const body = { classList: new FakeClassList() };
-    const elementsById = new Map();
+    const toggle = { classList: new FakeClassList() };
+    const elementsById = new Map([['toggle-night', toggle]]);
+    const timers = [];
+    let nextTimerId = 1;
+    let setTimeoutCount = 0;
     const head = {
         children: [],
         appendChild(element) {
@@ -120,13 +126,22 @@ function loadThemeEnvironment(mode, prefersDark = false) {
     });
 
     const window = {
-        clearTimeout() {},
+        clearTimeout(id) {
+            const index = timers.findIndex((timer) => timer.id === id);
+            if (index !== -1) timers.splice(index, 1);
+        },
         matchMedia(query) {
             return query === '(prefers-color-scheme: dark)' ? colorQuery : reducedMotionQuery;
         },
-        setTimeout(callback) {
+        setTimeout(callback, delay) {
+            setTimeoutCount += 1;
+            if (options.manualTimers) {
+                const id = nextTimerId++;
+                timers.push({ callback, delay, id });
+                return id;
+            }
             callback();
-            return 1;
+            return nextTimerId++;
         }
     };
     window.window = window;
@@ -154,9 +169,17 @@ function loadThemeEnvironment(mode, prefersDark = false) {
         context,
         controlAttributes,
         cookies,
+        flushTimer(delay) {
+            const index = timers.findIndex((timer) => timer.delay === delay);
+            assert.notEqual(index, -1, `expected a ${delay}ms timer`);
+            timers.splice(index, 1)[0].callback();
+        },
+        getSetTimeoutCount: () => setTimeoutCount,
         head,
         html,
-        switcher: context.VOID_Ui.DarkModeSwitcher
+        pendingTimerDelays: () => timers.map((timer) => timer.delay),
+        switcher: context.VOID_Ui.DarkModeSwitcher,
+        toggle
     };
 }
 
@@ -223,6 +246,40 @@ test('manual cycle overrides device mode and restores live device following', ()
     assert.equal(html.classList.contains('theme-dark'), false);
     assert.equal(colorQuery.listeners.size, 1);
     assert.equal(controlAttributes.get('data-theme-state'), 'auto');
+    assert.equal(environment.getSetTimeoutCount(), 0, 'reduced motion applies toggle synchronously');
+});
+
+test('animated theme toggle cancels stale timers on rapid clicks and reads fresh override state', () => {
+    const environment = loadThemeEnvironment(3, true, { manualTimers: true, reducedMotion: false });
+    const { cookies, html, switcher, toggle } = environment;
+
+    switcher.checkColorScheme();
+    switcher.toggleByHand();
+    assert.equal(toggle.classList.contains('switching'), true);
+    assert.deepEqual(environment.pendingTimerDelays(), [600]);
+
+    // Rapid second click before 600ms cancels the first switchTimer instead of stacking two toggles.
+    switcher.toggleByHand();
+    assert.deepEqual(environment.pendingTimerDelays(), [600]);
+
+    environment.flushTimer(600);
+    assert.equal(cookies.get('void_theme_override'), 'light');
+    assert.equal(html.classList.contains('theme-dark'), false);
+    assert.deepEqual(environment.pendingTimerDelays(), [1000]);
+
+    // Clicking again during the 1000ms cleanup window cancels cleanupTimer and reads fresh 'light' override.
+    switcher.toggleByHand();
+    assert.equal(toggle.classList.contains('switching'), true);
+    assert.deepEqual(environment.pendingTimerDelays(), [600]);
+
+    environment.flushTimer(600);
+    assert.equal(cookies.get('void_theme_override'), 'dark');
+    assert.equal(html.classList.contains('theme-dark'), true);
+    assert.deepEqual(environment.pendingTimerDelays(), [1000]);
+
+    environment.flushTimer(1000);
+    assert.equal(toggle.classList.contains('switching'), false);
+    assert.deepEqual(environment.pendingTimerDelays(), []);
 });
 
 test('serif toggle injects the local stylesheet into head once and preserves the cookie contract', () => {

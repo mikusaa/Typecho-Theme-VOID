@@ -30,7 +30,7 @@ $setting = $GLOBALS['VOIDSetting'];
             ), '', '');  ?></h1>
             <?php if($hasPosts): ?>
             <ul id="masonry">
-            <?php $priorityBannerCount = 0; ?>
+            <?php $priorityBannerCount = 0; $isMobile = Utils::isMobile(); ?>
             <?php while($this->next()): ?>
                 <?php
                     $postId = (int) Utils::captureOutput($this, 'cid');
@@ -72,13 +72,12 @@ $setting = $GLOBALS['VOIDSetting'];
                                 <?php if($this->fields->excerpt != ''): ?> 
                                     <p class="headline single"><?php echo Utils::escapeHtml(Utils::decodeHtmlText($this->fields->excerpt)); ?></p>
                                 <?php else: ?>
-                                    <p class="excerpt"><?php if(Utils::isMobile()) $this->excerpt(60); else $this->excerpt(100); ?></p>
+                                    <p class="excerpt"><?php if($isMobile) $this->excerpt(60); else $this->excerpt(100); ?></p>
                                 <?php endif; ?>
                             </div>
                         </article>
                     </a>
                 </li>
-                <script>VOID_Ui.MasonryCtrler.watch("p-<?php echo $postId; ?>");</script>
             <?php endwhile; ?>
             </ul>
             <?php else: ?>

@@ -1054,6 +1054,7 @@ test('comment PJAX events do not run the main-container lifecycle', () => {
         'cancelSubmit',
         'destroyEmotes',
         'commentLoading',
+        'destroyEmotes',
         'commentBeforeReplace',
         'afterPagePjax',
         'endPagePjax'
@@ -1115,10 +1116,13 @@ test('PJAX lifecycle binding stays idempotent across repeated initialization', (
 test('comment PJAX restores a comment anchor only for history navigation', () => {
     const { context } = loadVoidEnvironment();
     const calls = [];
+    const commentsRoot = { id: 'comments', querySelectorAll() { return []; } };
+    const scopedArgs = [];
 
-    context.VOID_Content.parseUrl = () => {};
-    context.VOID_Content.highlight = () => {};
-    context.VOID_Vote.reload = () => {};
+    context.document.getElementById = (id) => (id === 'comments' ? commentsRoot : null);
+    context.VOID_Content.parseUrl = (root) => scopedArgs.push(['parseUrl', root]);
+    context.VOID_Content.highlight = (root) => scopedArgs.push(['highlight', root]);
+    context.VOID_Vote.reload = (root) => scopedArgs.push(['reload', root]);
     context.VOID.initEmotes = () => {};
     context.AjaxComment.init = () => calls.push('comments');
     context.AjaxComment.getHashCommentSelector = () => '#comment-12';
@@ -1128,6 +1132,11 @@ test('comment PJAX restores a comment anchor only for history navigation', () =>
 
     context.AjaxComment.afterPagePjax({ fromPopstate: false });
     assert.deepEqual(calls, ['comments']);
+    assert.deepEqual(scopedArgs, [
+        ['parseUrl', commentsRoot],
+        ['highlight', commentsRoot],
+        ['reload', commentsRoot]
+    ]);
 
     calls.length = 0;
     context.AjaxComment.afterPagePjax({ fromPopstate: true });
@@ -1175,11 +1184,48 @@ test('main PJAX teardown suspends the Gallery before photo-set and UI cleanup', 
     context.VOID_PhotoSwipe.destroy = () => calls.push('photoSwipe');
     context.VOID_Gallery.suspend = () => calls.push('gallery');
     context.VOID_PhotoSets.destroy = () => calls.push('photoSets');
+    context.VOID_Content.destroyBigfoot = () => calls.push('bigfoot');
     context.VOID.destroyEmotes = () => calls.push('emotes');
     context.VOID_Ui = { reset: () => calls.push('ui') };
 
     context.VOID.beforePjax();
-    assert.deepEqual(calls, ['progress', 'reward', 'photoSwipe', 'gallery', 'photoSets', 'emotes', 'ui']);
+    assert.deepEqual(calls, ['progress', 'reward', 'photoSwipe', 'gallery', 'photoSets', 'bigfoot', 'emotes', 'ui']);
+});
+
+test('initEmotes destroys any existing emote picker before remounting or clearing', () => {
+    const { context } = loadVoidEnvironment();
+    const events = [];
+    let hasCommentForm = true;
+    let pickerIndex = 0;
+
+    context.document.getElementById = (id) => {
+        if (!hasCommentForm) return null;
+        if (id === 'void-comment-emotes' || id === 'textarea') return { id };
+        return null;
+    };
+    context.window.VoidEmotes = {
+        mount() {
+            const id = ++pickerIndex;
+            events.push(`mount:${id}`);
+            return {
+                id,
+                destroy() {
+                    events.push(`destroy:${id}`);
+                }
+            };
+        },
+        observeContent() {
+            return { destroy() {} };
+        }
+    };
+
+    context.VOID.initEmotes();
+    context.VOID.initEmotes();
+    hasCommentForm = false;
+    context.VOID.initEmotes();
+
+    assert.deepEqual(events, ['mount:1', 'destroy:1', 'mount:2', 'destroy:2']);
+    assert.equal(context.VOID.emotePicker, null);
 });
 
 test('main before-replace teardown invalidates async header work before destroying Masonry', () => {

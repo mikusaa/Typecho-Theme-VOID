@@ -33,16 +33,18 @@ VOID_GalleryLazyload = {
         return !!(item && item.closest && item.closest('[hidden]'));
     },
 
-    inViewport: function (item) {
+    inViewport: function (item, viewPortHeight, skipHiddenCheck) {
         var rect;
-        var viewPortHeight = document.documentElement.clientHeight; //可见区域高度
+        var height = typeof viewPortHeight === 'number'
+            ? viewPortHeight
+            : document.documentElement.clientHeight; //可见区域高度
         var offset = 300; // 提前 200 px 加载
-        if (VOID_GalleryLazyload.isHidden(item)) {
+        if (!skipHiddenCheck && VOID_GalleryLazyload.isHidden(item)) {
             return false;
         }
         rect = item.getBoundingClientRect();
-        return rect.top - offset < viewPortHeight
-            && rect.top + VOID_Util.getContentHeight(item) + offset > 0;
+        return rect.top - offset < height
+            && rect.bottom + offset > 0;
     },
 
     load: function (item) {
@@ -101,6 +103,8 @@ VOID_GalleryLazyload = {
 
     callback: function () {
         var items = document.querySelectorAll('[data-void-gallery] img.lazyload:not(.loaded):not(.error)');
+        var viewPortHeight = document.documentElement.clientHeight;
+        var pending = 0;
         var i;
 
         for (i = 0; i < items.length; i++) {
@@ -108,15 +112,20 @@ VOID_GalleryLazyload = {
             if (VOID_GalleryLazyload.isHidden(item)) {
                 continue;
             }
-            if (item.__voidLazyLoading) {
-                continue;
+            if (!item.__voidLazyLoading) {
+                var eager = item.getAttribute && item.getAttribute('loading') === 'eager';
+                if (eager || VOID_GalleryLazyload.inViewport(item, viewPortHeight, true)) {
+                    VOID_GalleryLazyload.load(item);
+                }
             }
-            var eager = item.getAttribute && item.getAttribute('loading') === 'eager';
-            if (eager || VOID_GalleryLazyload.inViewport(item)) {
-                VOID_GalleryLazyload.load(item);
+            if (!item.classList || (!item.classList.contains('loaded') && !item.classList.contains('error'))) {
+                pending += 1;
             }
         }
-        VOID_GalleryLazyload.removeEventListener();
+        if (pending === 0) {
+            window.removeEventListener('scroll', VOID_GalleryLazyload.eventHandler);
+        }
+        return pending;
     },
 
     init: function () {
@@ -131,8 +140,9 @@ VOID_GalleryLazyload = {
                 }
             }, 200, 500);
         }
-        VOID_GalleryLazyload.callback();
-        VOID_GalleryLazyload.addEventListener();
+        if (VOID_GalleryLazyload.callback() > 0) {
+            window.addEventListener('scroll', VOID_GalleryLazyload.eventHandler, { passive: true });
+        }
     },
 
     destroy: function () {

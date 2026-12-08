@@ -19,10 +19,10 @@ var developmentRoot = './dev-build';
 var revisionRoot = './temp/rev';
 
 var prefixerOptions = {
-    overrideBrowserslist: ['last 2 versions']
+    overrideBrowserslist: ['defaults']
 };
 var watchOptions = {
-    usePolling: true,
+    usePolling: process.env.CHOKIDAR_USEPOLLING === '1',
     interval: 500
 };
 
@@ -87,6 +87,8 @@ var rootSources = [
 
 var legacyDevelopmentOutputs = [
     './assets/VOID.js',
+    './assets/header.js',
+    './assets/editor.js',
     './assets/VOID.css',
     './assets/VOID.css.map',
     './assets/bundle.js',
@@ -161,6 +163,7 @@ gulp.task('pack:css:dep', function () {
     return writeRevisioned(
         gulp.src(dependencyCssSources)
             .pipe(concat('bundle.css'))
+            .pipe(prefix(prefixerOptions))
             .pipe(minify()),
         path.join(productionRoot, 'assets'),
         'css_bundle'
@@ -343,24 +346,34 @@ gulp.task('move', gulp.parallel(
     'move:root'
 ));
 
-gulp.task('build', gulp.series(gulp.parallel('clean:build', 'clean:legacy'), gulp.parallel(
-    'pack:css:main',
-    'pack:css:admin',
-    'pack:css:emotes',
-    'pack:css:dep',
-    'pack:js:void',
-    'pack:js:header-source',
-    'pack:js:editor-source',
-    'pack:js:main',
-    'pack:js:header',
-    'pack:js:emotes',
-    'pack:js:dep'
-), 'md5', 'move'));
+gulp.task('build', gulp.series(
+    gulp.parallel('clean:build', 'clean:legacy'),
+    gulp.parallel(
+        gulp.series(
+            gulp.parallel(
+                'pack:css:main',
+                'pack:css:admin',
+                'pack:css:emotes',
+                'pack:css:dep',
+                'pack:js:void',
+                'pack:js:header-source',
+                'pack:js:editor-source',
+                'pack:js:main',
+                'pack:js:header',
+                'pack:js:emotes',
+                'pack:js:dep'
+            ),
+            'md5'
+        ),
+        'move'
+    )
+));
 
 // 开发运行单元：保留逻辑文件名，不压缩、不写回源码目录
 gulp.task('dev:css', function () {
     return gulp.src(dependencyCssSources)
         .pipe(concat('bundle.css'))
+        .pipe(prefix(prefixerOptions))
         .pipe(gulp.dest(path.join(developmentRoot, 'assets')));
 });
 

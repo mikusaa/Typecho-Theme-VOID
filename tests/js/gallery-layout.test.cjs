@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { readHeaderModule } = require('./helpers/header-source.cjs');
 const { readVoidModule, readVoidSource } = require('./helpers/void-source.cjs');
 
 class FakeClassList {
@@ -98,6 +99,18 @@ class FakeElement {
     }
 
     appendChild(child) {
+        if (child && child.nodeType === 11) {
+            const moved = child.children.slice();
+            moved.forEach((node) => {
+                if (node.parentNode) {
+                    node.parentNode.removeChild(node);
+                }
+                node.parentNode = this;
+                node.ownerDocument = this.ownerDocument;
+                this.children.push(node);
+            });
+            return child;
+        }
         if (child.parentNode) {
             child.parentNode.removeChild(child);
         }
@@ -154,55 +167,76 @@ class FakeElement {
         return (this.listeners.get(name) || []).length;
     }
 
+    matchesSelector(selector) {
+        const classNames = new Set([
+            ...String(this.className || '').split(/\s+/).filter(Boolean),
+            ...this.classList.names
+        ]);
+        if (selector === '.void-gallery-row') {
+            return classNames.has('void-gallery-row');
+        }
+        if (selector === '.void-gallery-more') {
+            return classNames.has('void-gallery-more');
+        }
+        if (selector === '[data-void-gallery-set]') {
+            return this.hasAttribute('data-void-gallery-set');
+        }
+        if (selector === '[data-void-gallery-more]') {
+            return this.hasAttribute('data-void-gallery-more');
+        }
+        if (selector === '[data-void-gallery-more-count]') {
+            return this.hasAttribute('data-void-gallery-more-count');
+        }
+        if (selector === '[hidden]') {
+            return this.hasAttribute('hidden');
+        }
+        if (selector === 'button[data-void-gallery-more]') {
+            return this.tagName === 'BUTTON' && this.hasAttribute('data-void-gallery-more');
+        }
+        if (selector === '[data-void-photo-set]') {
+            return this.hasAttribute('data-void-photo-set');
+        }
+        if (selector === 'figure[data-void-image-item]') {
+            return this.tagName === 'FIGURE' && this.hasAttribute('data-void-image-item');
+        }
+        if (selector === '[data-void-image-item]') {
+            return this.hasAttribute('data-void-image-item');
+        }
+        if (selector === 'img[data-void-image-content]') {
+            return this.tagName === 'IMG' && this.hasAttribute('data-void-image-content');
+        }
+        if (selector === 'a[data-void-image-zoom]') {
+            return this.tagName === 'A' && this.hasAttribute('data-void-image-zoom');
+        }
+        if (selector === '[data-void-image-zoom]') {
+            return this.hasAttribute('data-void-image-zoom');
+        }
+        if (selector === 'article') {
+            return this.tagName === 'ARTICLE';
+        }
+        return false;
+    }
+
+    closest(selector) {
+        let current = this;
+        while (current) {
+            if (typeof current.matchesSelector === 'function' && current.matchesSelector(selector)) {
+                return current;
+            }
+            current = current.parentNode;
+        }
+        return null;
+    }
+
     querySelector(selector) {
         return this.querySelectorAll(selector)[0] || null;
     }
 
     querySelectorAll(selector) {
-        const matches = (element) => {
-            const classNames = new Set([
-                ...String(element.className || '').split(/\s+/).filter(Boolean),
-                ...element.classList.names
-            ]);
-            if (selector === '.void-gallery-row') {
-                return classNames.has('void-gallery-row');
-            }
-            if (selector === '.void-gallery-more') {
-                return classNames.has('void-gallery-more');
-            }
-            if (selector === '[data-void-gallery-set]') {
-                return element.hasAttribute('data-void-gallery-set');
-            }
-            if (selector === '[data-void-gallery-more]') {
-                return element.hasAttribute('data-void-gallery-more');
-            }
-            if (selector === '[data-void-gallery-more-count]') {
-                return element.hasAttribute('data-void-gallery-more-count');
-            }
-            if (selector === '[hidden]') {
-                return element.hasAttribute('hidden');
-            }
-            if (selector === 'button[data-void-gallery-more]') {
-                return element.tagName === 'BUTTON' && element.hasAttribute('data-void-gallery-more');
-            }
-            if (selector === '[data-void-photo-set]') {
-                return element.hasAttribute('data-void-photo-set');
-            }
-            if (selector === 'figure[data-void-image-item]') {
-                return element.tagName === 'FIGURE' && element.hasAttribute('data-void-image-item');
-            }
-            if (selector === 'img[data-void-image-content]') {
-                return element.tagName === 'IMG' && element.hasAttribute('data-void-image-content');
-            }
-            if (selector === 'a[data-void-image-zoom]') {
-                return element.tagName === 'A' && element.hasAttribute('data-void-image-zoom');
-            }
-            return false;
-        };
         const results = [];
         const visit = (element) => {
             element.children.forEach((child) => {
-                if (matches(child)) {
+                if (child.matchesSelector(selector)) {
                     results.push(child);
                 }
                 visit(child);
@@ -256,7 +290,9 @@ class FakeDocument {
     addEventListener() {}
 
     createDocumentFragment() {
-        return new FakeElement('fragment', this);
+        const fragment = new FakeElement('fragment', this);
+        fragment.nodeType = 11;
+        return fragment;
     }
 
     createElement(tagName) {
@@ -406,7 +442,7 @@ function loadGalleryEnvironment(root = null) {
         window
     };
     vm.runInNewContext(
-        readVoidSource(),
+        [readHeaderModule('util'), readVoidSource()].join('\n'),
         context
     );
     return { context, document, window };
@@ -1016,4 +1052,52 @@ test('gallery sources use the current image contract without Fancybox fallbacks'
     );
     assert.doesNotMatch(style, /fancybox/i);
     assert.doesNotMatch(template, /fancybox/i);
+});
+
+test('gallery layout batches set width reads before writes, appends rows via fragment, and skips root width on resize when ResizeObserver is active', () => {
+    const root = new FakeElement('article');
+    root.appendChild(createImageFigure(null, { width: 1600, height: 900 }).figure);
+    const separator = new FakeElement('h2');
+    root.appendChild(separator);
+    root.appendChild(createImageFigure(null, { width: 1200, height: 900 }).figure);
+    const { context, window } = loadGalleryEnvironment(root);
+
+    context.VOID_Gallery.init();
+    const sets = context.VOID_Gallery.sets;
+    assert.equal(sets.length, 2);
+
+    const ops = [];
+    sets.forEach((set, idx) => {
+        let widthValue = 1000;
+        Object.defineProperty(set, 'clientWidth', {
+            configurable: true,
+            get() {
+                ops.push(`read:${idx}`);
+                return widthValue;
+            },
+            set(value) {
+                widthValue = value;
+            }
+        });
+        const origAppend = set.appendChild.bind(set);
+        set.appendChild = (child) => {
+            ops.push(`append:${idx}:${child.nodeType}`);
+            return origAppend(child);
+        };
+    });
+
+    context.VOID_Gallery.layout();
+    assert.deepEqual(ops, ['read:0', 'read:1', 'append:0:11', 'append:1:11']);
+    assert.equal(sets[0].children[0].className.includes('void-gallery-row'), true);
+
+    let rootWidthReads = 0;
+    Object.defineProperty(root, 'clientWidth', {
+        configurable: true,
+        get() {
+            rootWidthReads += 1;
+            return 1000;
+        }
+    });
+    window.dispatch('resize');
+    assert.equal(rootWidthReads, 0, 'window.resize must not synchronously read root.clientWidth when ResizeObserver is active');
 });

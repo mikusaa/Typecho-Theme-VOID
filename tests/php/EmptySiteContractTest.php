@@ -32,6 +32,7 @@ class Typecho_Db
     const SORT_ASC = 'ASC';
 
     public static $row = null;
+    public static $lastSelectFields = array();
     private static $instance;
 
     public static function get()
@@ -44,6 +45,7 @@ class Typecho_Db
 
     public function select()
     {
+        self::$lastSelectFields = func_get_args();
         return new EmptySiteQuery();
     }
 
@@ -252,6 +254,11 @@ emptySiteAssertSame(
     date('Y-m-d\TH:i', 1609459200),
     emptySiteCaptureBuildTime(),
     '有内容时继续输出最早公开内容时间'
+);
+emptySiteAssertSame(
+    array('table.contents.created'),
+    Typecho_Db::$lastSelectFields,
+    'getBuildTime 只查询 created 列'
 );
 
 $_POST = array();

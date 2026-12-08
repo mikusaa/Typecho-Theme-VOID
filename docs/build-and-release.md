@@ -86,7 +86,7 @@ PHP 引用、哈希资源和 Worker 缓存规则必须来自同一源码提交�
 
 ### 缓存路由
 
-Worker 只接管 GET 请求。站点路径取自 Worker 脚本自身所在目录（注册时不指定 scope），因此
+Worker 只接管不含 `Range` 请求头的 GET 请求。站点路径取自 Worker 脚本自身所在目录（注册时不指定 scope），因此
 Typecho 安装在子目录时，只要把 `VOIDCacheRule.js` 放在 Typecho 根目录，并在设置中填写含子
 目录的路径（例如 `blog/VOIDCacheRule.js`），路由就会落在 `/blog/usr/` 下。主题目录名固定为
 `VOID`，不支持改名。
@@ -97,12 +97,12 @@ Typecho 安装在子目录时，只要把 `VOIDCacheRule.js` 放在 Typecho 根�
 | 表情清单 `packs.json`、`packs/*.json` | 网络优先，失败时回退缓存 | `emote-static-native-v6`，140 条 |
 | Bangumi 海报 | 缓存优先 | `emote-static-native-v6` |
 | Fontsource 字体（路径含版本） | 缓存优先 | `font-assets-native-v1`，160 条 |
-| 主题 `assets/` 顶层的内容哈希 JS、CSS，以及 `assets/libs/<名称>/<版本号>/` 下的文件 | 缓存优先 | `static-assets-native-v6`，200 条 |
-| 站点 `usr/` 下的其他文件（上传附件、插件资源、未带哈希的主题文件） | 网络优先，失败时回退缓存 | `static-assets-native-v6` |
+| 主题 `assets/` 下的内容哈希 JS、CSS（含嵌套子目录），以及 `assets/libs/<名称>/<版本号>/` 下的文件 | 缓存优先 | `immutable-assets-native-v1`，100 条 |
+| 站点 `usr/` 下的其他文件（上传附件、插件资源、未带哈希的主题文件） | 网络优先，失败时回退缓存 | `static-assets-native-v6`，200 条 |
 
 Worker 只接管同源请求，Gravatar 头像等第三方请求直接走网络和浏览器 HTTP 缓存；曾用于
 第三方资源的 `static-vendor-native-v6`、`static-vendor-native-v7` 会在激活时清退。只有状态码
-为 2xx 的响应会写入缓存，失败响应不会覆盖已缓存的成功版本。
+为 2xx 且非 `206 Partial Content` 的响应会写入缓存，失败响应不会覆盖已缓存的成功版本。
 
 每次写入后，超出上限的缓存按写入先后删除最早的条目（Cache API 按写入顺序列出条目，
 替换同一 URL 会把它排到最后）。缓存命中只读取，不再改写条目来维持最近使用顺序；网络优先

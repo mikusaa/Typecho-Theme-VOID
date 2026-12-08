@@ -29,7 +29,7 @@ if(!Utils::isPjax()){
     <div class="wrapper container <?php if($setting['indexStyle'] == 1) echo 'narrow'; else echo 'wide'; ?>">
         <section id="index-list" class="float-up">
             <ul id="masonry">
-            <?php $priorityBannerCount = 0; ?>
+            <?php $priorityBannerCount = 0; $isMobile = Utils::isMobile(); ?>
             <?php while($this->next()): ?>
                 <?php
                     $postId = (int) Utils::captureOutput($this, 'cid');
@@ -93,7 +93,7 @@ if(!Utils::isPjax()){
                                 <div class="articleBody">
                                 <?php if(!$showFullContent): ?>
                                     <?php if($this->fields->excerpt == ''): ?>
-                                        <p><?php if(Utils::isMobile()) $this->excerpt(60); else $this->excerpt(80); ?></p>
+                                        <p><?php if($isMobile) $this->excerpt(60); else $this->excerpt(80); ?></p>
                                     <?php endif; ?>
                                 <?php else: ?>
                                     <?php $this->content(); ?>
@@ -106,7 +106,6 @@ if(!Utils::isPjax()){
                         </a>
                     <?php endif; ?>
                 </li>
-                <script>VOID_Ui.MasonryCtrler.watch("p-<?php echo $postId; ?>");</script>
             <?php endwhile; ?>
             </ul>
         </section>

@@ -8,13 +8,28 @@ const ORIGIN = 'https://example.test';
 const ANIMATED_CACHE = 'emote-animated-native-v6';
 const EMOTE_STATIC_CACHE = 'emote-static-native-v6';
 const FONT_ASSETS_CACHE = 'font-assets-native-v1';
+const IMMUTABLE_ASSETS_CACHE = 'immutable-assets-native-v1';
 const STATIC_ASSETS_CACHE = 'static-assets-native-v6';
 const WORKER_PATH = path.resolve(__dirname, '../../assets/VOIDCacheRule.js');
+
+class FakeHeaders {
+    constructor(initial = {}) {
+        this.values = new Map();
+        for (const [key, value] of Object.entries(initial)) {
+            this.values.set(String(key).toLowerCase(), String(value));
+        }
+    }
+
+    has(name) {
+        return this.values.has(String(name).toLowerCase());
+    }
+}
 
 class FakeRequest {
     constructor(url, options = {}) {
         this.url = url;
         this.method = options.method || 'GET';
+        this.headers = new FakeHeaders(options.headers);
     }
 
     clone() {
@@ -43,9 +58,13 @@ class FakeCache {
         this.keysGate = null;
         this.putGates = new Map();
         this.putError = null;
+        this.matchError = null;
     }
 
     match(request) {
+        if (this.matchError) {
+            return Promise.reject(this.matchError);
+        }
         const response = this.entries.get(request.url);
         return Promise.resolve(response ? response.clone() : undefined);
     }
@@ -81,15 +100,20 @@ class FakeCache {
     }
 }
 
-function loadWorker(fetchImplementation, existingCacheStores, workerUrl = `${ORIGIN}/VOIDCacheRule.js`) {
+function loadWorker(fetchImplementation, existingCacheStores, workerUrl = `${ORIGIN}/VOIDCacheRule.js`, options = {}) {
     const listeners = new Map();
     const cacheStores = existingCacheStores || new Map();
+    const openCalls = [];
     const deletedDatabases = [];
     const pendingFetchCompletions = new Set();
     let claimCount = 0;
     let skipWaitingCount = 0;
     const caches = {
         open(name) {
+            openCalls.push(name);
+            if (options.openError) {
+                return Promise.reject(options.openError);
+            }
             if (!cacheStores.has(name)) {
                 cacheStores.set(name, new FakeCache());
             }
@@ -191,6 +215,7 @@ function loadWorker(fetchImplementation, existingCacheStores, workerUrl = `${ORI
         deletedDatabases,
         dispatchFetch,
         dispatchLifecycle,
+        openCalls,
         settleFetches,
         getClaimCount: () => claimCount,
         getSkipWaitingCount: () => skipWaitingCount
@@ -217,6 +242,8 @@ test('native routes replace sw-toolbox and leave unrelated requests alone', asyn
 
     assert.ok(!source.includes('importScripts'));
     assert.ok(!source.includes('self.toolbox'));
+    assert.equal((source.match(/'use strict'/g) || []).length, 1, 'avoid duplicate use strict');
+    assert.ok(!source.includes('request.clone()'), 'GET requests do not need request.clone()');
     assert.ok(!fs.existsSync(path.resolve(__dirname, '../../assets/sw-toolbox.js')));
     assert.equal(worker.dispatchFetch(new FakeRequest(localUrl('/'))), undefined);
     assert.equal(worker.dispatchFetch(new FakeRequest(localUrl('/usr/theme.css'), { method: 'POST' })), undefined);
@@ -389,10 +416,12 @@ test('failed responses from every cache-first route are never stored', async () 
     }
 });
 
-test('hashed and versioned theme assets are cache-first', async () => {
+test('hashed and versioned theme assets are cache-first in their dedicated immutable cache', async () => {
     const urls = [
         HASHED_SCRIPT_URL,
         localUrl('/usr/themes/VOID/assets/bundle-a00d82e627.css'),
+        localUrl('/usr/themes/VOID/assets/libs/emotes/emote-picker-0123456789.js'),
+        localUrl('/usr/themes/VOID/assets/libs/emotes/emote-picker-abcdef0123.css'),
         localUrl('/usr/themes/VOID/assets/libs/mathjax/4.1.3/tex-svg.js')
     ];
     let fetchCount = 0;
@@ -415,6 +444,111 @@ test('hashed and versioned theme assets are cache-first', async () => {
     }
 
     assert.equal(fetchCount, urls.length, 'warm immutable assets must not use the network');
+    assert.equal((await worker.cacheStores.get(IMMUTABLE_ASSETS_CACHE).keys()).length, urls.length);
+    assert.equal(worker.cacheStores.has(STATIC_ASSETS_CACHE), false);
+});
+
+test('mutable usr uploads cannot evict core hashed assets from the immutable cache', async () => {
+    const coreUrls = [
+        HASHED_SCRIPT_URL,
+        localUrl('/usr/themes/VOID/assets/libs/emotes/emote-picker-0123456789.js')
+    ];
+    const worker = loadWorker((request) => Promise.resolve(new FakeResponse(request.url)));
+
+    for (const url of coreUrls) {
+        await worker.dispatchFetch(new FakeRequest(url));
+    }
+    await worker.settleFetches();
+
+    for (let id = 1; id <= 220; id++) {
+        await worker.dispatchFetch(new FakeRequest(localUrl(`/usr/uploads/2026/photo-${id}.jpg`)));
+    }
+    await worker.settleFetches();
+
+    assert.equal((await worker.cacheStores.get(STATIC_ASSETS_CACHE).keys()).length, 200);
+    for (const url of coreUrls) {
+        assert.ok(
+            await worker.cacheStores.get(IMMUTABLE_ASSETS_CACHE).match(new FakeRequest(url)),
+            `immutable asset ${url} must survive static-assets FIFO churn`
+        );
+    }
+});
+
+test('Range requests bypass the worker and 206 Partial Content responses are never cached', async () => {
+    let fetchCount = 0;
+    const worker = loadWorker((request) => {
+        fetchCount += 1;
+        if (request.url.endsWith('/partial.mp4')) {
+            return Promise.resolve(new FakeResponse('chunk', 206));
+        }
+        return Promise.resolve(new FakeResponse(request.url, 200));
+    });
+
+    assert.equal(
+        worker.dispatchFetch(new FakeRequest(localUrl('/usr/uploads/video.mp4'), {
+            headers: { Range: 'bytes=0-1023' }
+        })),
+        undefined,
+        'Range requests must pass through unhandled'
+    );
+    assert.equal(
+        worker.dispatchFetch(new FakeRequest(HASHED_SCRIPT_URL, {
+            headers: { range: 'bytes=0-100' }
+        })),
+        undefined
+    );
+    assert.equal(fetchCount, 0);
+
+    const partialResponse = await worker.dispatchFetch(new FakeRequest(localUrl('/usr/uploads/partial.mp4')));
+    await worker.settleFetches();
+    assert.equal(partialResponse.status, 206);
+    assert.equal(partialResponse.body, 'chunk');
+    for (const cache of worker.cacheStores.values()) {
+        assert.equal((await cache.keys()).length, 0, '206 responses must not be cached');
+    }
+});
+
+test('cacheFirst miss reuses its opened cache handle and storage errors never fail requests', async () => {
+    const worker = loadWorker((request) => Promise.resolve(new FakeResponse(`net:${request.url}`)));
+    const response = await worker.dispatchFetch(new FakeRequest(HASHED_SCRIPT_URL));
+    await worker.settleFetches();
+
+    assert.equal(response.body, `net:${HASHED_SCRIPT_URL}`);
+    assert.deepEqual(
+        worker.openCalls,
+        [IMMUTABLE_ASSETS_CACHE],
+        'cacheFirst miss should open the cache once and reuse the handle'
+    );
+
+    const brokenOpenWorker = loadWorker(
+        (request) => Promise.resolve(new FakeResponse(`open-fallback:${request.url}`)),
+        undefined,
+        `${ORIGIN}/VOIDCacheRule.js`,
+        { openError: new Error('storage unavailable') }
+    );
+    const cacheFirstRes = await brokenOpenWorker.dispatchFetch(new FakeRequest(HASHED_SCRIPT_URL));
+    const networkFirstRes = await brokenOpenWorker.dispatchFetch(new FakeRequest(localUrl('/usr/uploads/a.jpg')));
+    await brokenOpenWorker.settleFetches();
+    assert.equal(cacheFirstRes.body, `open-fallback:${HASHED_SCRIPT_URL}`);
+    assert.equal(networkFirstRes.body, `open-fallback:${localUrl('/usr/uploads/a.jpg')}`);
+
+    const brokenMatchStores = new Map();
+    const brokenCache = new FakeCache();
+    brokenCache.matchError = new Error('indexeddb corrupted');
+    brokenMatchStores.set(IMMUTABLE_ASSETS_CACHE, brokenCache);
+    brokenMatchStores.set(STATIC_ASSETS_CACHE, brokenCache);
+    const brokenMatchWorker = loadWorker(
+        (request) => Promise.resolve(new FakeResponse(
+            request.url.endsWith('/err.jpg') ? 'server-error' : `match-fallback:${request.url}`,
+            request.url.endsWith('/err.jpg') ? 503 : 200
+        )),
+        brokenMatchStores
+    );
+    const matchedRes = await brokenMatchWorker.dispatchFetch(new FakeRequest(HASHED_SCRIPT_URL));
+    const failedNetRes = await brokenMatchWorker.dispatchFetch(new FakeRequest(localUrl('/usr/uploads/err.jpg')));
+    await brokenMatchWorker.settleFetches();
+    assert.equal(matchedRes.body, `match-fallback:${HASHED_SCRIPT_URL}`);
+    assert.equal(failedNetRes.status, 503);
 });
 
 test('replaceable files under usr are network-first with an offline fallback', async () => {
@@ -462,7 +596,8 @@ test('a subdirectory install derives every route from the Worker location', asyn
         [localUrl('/blog/usr/themes/VOID/assets/libs/emotes/bangumi/animated/001.gif'), ANIMATED_CACHE],
         [localUrl('/blog/usr/themes/VOID/assets/libs/emotes/packs.json'), EMOTE_STATIC_CACHE],
         [localUrl('/blog/usr/themes/VOID/assets/fonts/fontsource/open-sans.woff2'), FONT_ASSETS_CACHE],
-        [localUrl('/blog/usr/themes/VOID/assets/VOID-5b702fb897.js'), STATIC_ASSETS_CACHE],
+        [localUrl('/blog/usr/themes/VOID/assets/VOID-5b702fb897.js'), IMMUTABLE_ASSETS_CACHE],
+        [localUrl('/blog/usr/themes/VOID/assets/libs/emotes/emote-picker-0123456789.css'), IMMUTABLE_ASSETS_CACHE],
         [localUrl('/blog/usr/uploads/cover.jpg'), STATIC_ASSETS_CACHE]
     ];
 
@@ -604,6 +739,7 @@ test('activation retires toolbox caches and metadata without deleting native cac
     await worker.cacheStores.set(defaultCache, new FakeCache());
     await worker.cacheStores.set(`${defaultCache}$$$inactive$$$`, new FakeCache());
     await worker.cacheStores.set(FONT_ASSETS_CACHE, new FakeCache());
+    await worker.cacheStores.set(IMMUTABLE_ASSETS_CACHE, new FakeCache());
     await worker.cacheStores.set(STATIC_ASSETS_CACHE, new FakeCache());
     await worker.cacheStores.set('unrelated-cache', new FakeCache());
     await worker.dispatchLifecycle('install');
@@ -617,6 +753,7 @@ test('activation retires toolbox caches and metadata without deleting native cac
     assert.ok(!worker.cacheStores.has(defaultCache));
     assert.ok(!worker.cacheStores.has(`${defaultCache}$$$inactive$$$`));
     assert.ok(worker.cacheStores.has(FONT_ASSETS_CACHE));
+    assert.ok(worker.cacheStores.has(IMMUTABLE_ASSETS_CACHE));
     assert.ok(worker.cacheStores.has(STATIC_ASSETS_CACHE));
     assert.ok(worker.cacheStores.has('unrelated-cache'));
     assert.ok(worker.deletedDatabases.includes('sw-toolbox-static-assets-toolbox-v5'));

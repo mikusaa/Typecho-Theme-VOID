@@ -33,7 +33,7 @@ test('generated development and production units are isolated from source assets
     assert.match(gulpfile, /var developmentRoot = '\.\/dev-build';/);
     assert.doesNotMatch(gulpfile, /gulp\.dest\('\.\/assets/);
     assert.match(gulpfile, /'\.\/assets\/parts\/\*\*\/\*\.scss'/);
-    assert.match(gulpfile, /var watchOptions = \{\n    usePolling: true,/);
+    assert.match(gulpfile, /var watchOptions = \{\n    usePolling: process\.env\.CHOKIDAR_USEPOLLING === '1',/);
 });
 
 test('CI validates pull requests and publishes only a verified master artifact', () => {

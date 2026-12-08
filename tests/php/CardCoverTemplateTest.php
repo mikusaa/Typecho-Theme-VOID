@@ -217,6 +217,7 @@ cardCoverTemplateAssertContains('width="1600" height="900"', $indexImages[0], '�
 cardCoverTemplateAssertContains('loading="eager"', $indexImages[1], '首页第二张可见封面立即加载');
 cardCoverTemplateAssertNotContains('fetchpriority=', $indexImages[1], '首页第二张可见封面不声明高优先级');
 cardCoverTemplateAssertContains('loading="lazy"', $indexImages[2], '首页第三张可见封面原生懒加载');
+cardCoverTemplateAssertNotContains('MasonryCtrler.watch(', $indexHtml, '首页卡片不再输出冗余的内联 MasonryCtrler.watch 脚本');
 
 $archivePosts = array(
     array('cid' => 11, 'banner' => 'https://img.test/archive-0.jpg', 'bannerascover' => '0', 'showfullcontent' => '0'),
@@ -237,6 +238,7 @@ cardCoverTemplateAssertContains('width="1200" height="800"', $archiveImages[0], 
 cardCoverTemplateAssertContains('loading="eager"', $archiveImages[1], '归档第二张可见封面立即加载');
 cardCoverTemplateAssertNotContains('fetchpriority=', $archiveImages[1], '归档第二张可见封面不声明高优先级');
 cardCoverTemplateAssertContains('loading="lazy"', $archiveImages[2], '归档第三张可见封面原生懒加载');
+cardCoverTemplateAssertNotContains('MasonryCtrler.watch(', $archiveHtml, '归档卡片不再输出冗余的内联 MasonryCtrler.watch 脚本');
 
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} card cover template test(s) failed.\n");

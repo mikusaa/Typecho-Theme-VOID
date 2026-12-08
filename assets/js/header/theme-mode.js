@@ -1,6 +1,8 @@
 VOID_Ui.DarkModeSwitcher = {
     mediaQuery: null,
     mediaListener: null,
+    switchTimer: null,
+    cleanupTimer: null,
 
     getOverride: function () {
         var value = VOID_Util.getCookie('void_theme_override');
@@ -59,11 +61,7 @@ VOID_Ui.DarkModeSwitcher = {
 
     stopDeviceListener: function () {
         if (this.mediaQuery && this.mediaListener) {
-            if (this.mediaQuery.removeEventListener) {
-                this.mediaQuery.removeEventListener('change', this.mediaListener);
-            } else if (this.mediaQuery.removeListener) {
-                this.mediaQuery.removeListener(this.mediaListener);
-            }
+            this.mediaQuery.removeEventListener('change', this.mediaListener);
         }
         this.mediaQuery = null;
         this.mediaListener = null;
@@ -83,11 +81,7 @@ VOID_Ui.DarkModeSwitcher = {
             }
         };
 
-        if (this.mediaQuery.addEventListener) {
-            this.mediaQuery.addEventListener('change', this.mediaListener);
-        } else if (this.mediaQuery.addListener) {
-            this.mediaQuery.addListener(this.mediaListener);
-        }
+        this.mediaQuery.addEventListener('change', this.mediaListener);
     },
 
     checkColorScheme: function () {
@@ -107,14 +101,11 @@ VOID_Ui.DarkModeSwitcher = {
 
     toggleByHand: function () {
         var self = this;
-        var override = self.getOverride();
-        var reducedMotion = window.matchMedia
-                && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        var rotate = !reducedMotion;
+        var rotate = !VOID_Util.prefersReducedMotion();
         var toggle = document.getElementById('toggle-night');
+        var applyToggle = function () {
+            var override = self.getOverride();
 
-        if (rotate && toggle) toggle.classList.add('switching');
-        window.setTimeout(function () {
             if (!override) {
                 VOID_Util.setCookie('void_theme_override', 'light', 0);
                 self.stopDeviceListener();
@@ -127,12 +118,34 @@ VOID_Ui.DarkModeSwitcher = {
                 VOID_Util.removeCookie('void_theme_override');
                 self.checkColorScheme();
             }
+        };
 
-            if (rotate && toggle) {
-                window.setTimeout(function () {
+        if (self.switchTimer !== null) {
+            window.clearTimeout(self.switchTimer);
+            self.switchTimer = null;
+        }
+        if (self.cleanupTimer !== null) {
+            window.clearTimeout(self.cleanupTimer);
+            self.cleanupTimer = null;
+        }
+
+        if (!rotate) {
+            if (toggle) toggle.classList.remove('switching');
+            applyToggle();
+            return;
+        }
+
+        if (toggle) toggle.classList.add('switching');
+        self.switchTimer = window.setTimeout(function () {
+            self.switchTimer = null;
+            applyToggle();
+
+            if (toggle) {
+                self.cleanupTimer = window.setTimeout(function () {
+                    self.cleanupTimer = null;
                     toggle.classList.remove('switching');
                 }, 1000);
             }
-        }, rotate ? 600 : 0);
+        }, 600);
     }
 };

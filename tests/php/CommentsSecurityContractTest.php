@@ -140,6 +140,21 @@ commentsSecurityAssertContains(
     $commentWidget,
     '评论时间使用带 datetime 属性的 time 元素'
 );
+commentsSecurityAssertContains(
+    '$comments->date($singleCommentOptions->dateFormat);',
+    $commentWidget,
+    '评论可见时间沿用 Typecho 时区与 singleCommentOptions->dateFormat'
+);
+commentsSecurityAssertNotContains(
+    "date('Y-m-d H:i', \$comments->created)",
+    $commentWidget,
+    '评论可见时间不再直接调用 PHP date() 导致时区偏差'
+);
+commentsSecurityAssertContains(
+    "已有 <span class=\"num\">1</span> 条评论",
+    $comments,
+    '单条评论计数使用 span.num 包裹以便前端递增'
+);
 commentsSecurityAssertSame(0, preg_match('/<time(?![\\s>])/', $commentWidget), '评论模板的 time 标签名后不直接粘连属性');
 
 if ($failures > 0) {

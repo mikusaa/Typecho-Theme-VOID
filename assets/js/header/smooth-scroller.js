@@ -23,40 +23,30 @@ VOID_SmoothScroller = {
     move: function () {
         if (VOID_SmoothScroller.target === null) return;
 
-        var cur = document.documentElement.scrollTop;
+        var scrollingElement = document.scrollingElement || document.documentElement;
+        var cur = scrollingElement.scrollTop;
+        var next;
         var step = Math.ceil(Math.abs(VOID_SmoothScroller.target - cur) / VOID_SmoothScroller.SMOOTH);
 
         if (Math.abs(VOID_SmoothScroller.target - cur) < 1) {
-            document.documentElement.scrollTop = VOID_SmoothScroller.target;
+            scrollingElement.scrollTop = VOID_SmoothScroller.target;
             VOID_SmoothScroller.finish(true);
             return;
         }
 
-        cur >= VOID_SmoothScroller.target ? cur -= step : cur += step;
-        document.documentElement.scrollTop = cur;
+        next = cur >= VOID_SmoothScroller.target ? cur - step : cur + step;
+        scrollingElement.scrollTop = next;
+        if (scrollingElement.scrollTop === cur) {
+            VOID_SmoothScroller.finish(true);
+            return;
+        }
         VOID_SmoothScroller.raf = requestAnimationFrame(VOID_SmoothScroller.move);
     },
 
     addEventListener: function () {
-        // 需要特别阻止滚轮事件
-        var passiveSupported = false;
-        try {
-            var options = Object.defineProperty({}, 'passive', {
-                get: function () {
-                    passiveSupported = true;
-                    return null;
-                }
-            });
-
-            window.addEventListener('test', null, options);
-        } catch (err) {
-            console.log(err);
-        }
-        window.addEventListener('wheel', VOID_SmoothScroller.stop,
-            passiveSupported ? { passive: false } : false);
-
+        window.addEventListener('wheel', VOID_SmoothScroller.stop, { passive: true });
         window.addEventListener('mousedown', VOID_SmoothScroller.stop);
-        window.addEventListener('touchstart', VOID_SmoothScroller.stop);
+        window.addEventListener('touchstart', VOID_SmoothScroller.stop, { passive: true });
     },
 
     removeEventListener: function () {
@@ -66,25 +56,32 @@ VOID_SmoothScroller = {
     },
 
     scrollTo: function (target, offset, callback) {
+        var scrollingElement = document.scrollingElement || document.documentElement;
+        var maxScroll;
+
         if (target === null) return;
         if (typeof(target) == 'object') {
-            target = target.getBoundingClientRect().top + document.documentElement.scrollTop;
+            target = target.getBoundingClientRect().top + scrollingElement.scrollTop;
         } else if (typeof(target) == 'string') {
             var element = document.querySelector(target);
             if (!element) return;
-            target = element.getBoundingClientRect().top + document.documentElement.scrollTop;
+            target = element.getBoundingClientRect().top + scrollingElement.scrollTop;
         }
         if (typeof(offset) == 'number') {
             target += offset;
         }
         // 若超出顶部或无法到达
-        target = Math.max(target, 0);
-        target = Math.min(target,
-            document.documentElement.getBoundingClientRect().height - document.documentElement.clientHeight);
+        maxScroll = Math.max(0, scrollingElement.scrollHeight - document.documentElement.clientHeight);
+        target = Math.max(0, Math.min(target, maxScroll));
 
         VOID_SmoothScroller.stop();
         VOID_SmoothScroller.target = target;
         VOID_SmoothScroller.callback = callback || null;
+        if (VOID_Util.prefersReducedMotion()) {
+            scrollingElement.scrollTop = target;
+            VOID_SmoothScroller.finish(true);
+            return;
+        }
         VOID_SmoothScroller.addEventListener();
         VOID_SmoothScroller.move();
     },

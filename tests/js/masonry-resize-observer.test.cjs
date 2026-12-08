@@ -512,6 +512,6 @@ test('large background template serializes its URL and uses the shared loader', 
     );
 
     assert.match(template, /VOID_Ui\.loadBackgroundImage\(/);
-    assert.match(template, /json_encode\([\s\S]*JSON_HEX_TAG[\s\S]*JSON_HEX_QUOT/);
+    assert.match(template, /Utils::encodeJsonForHtml\(\(string\) \$this->fields->banner, '""'\)/);
     assert.doesNotMatch(template, /if\s*\(\s*!img_bg\.complete/);
 });

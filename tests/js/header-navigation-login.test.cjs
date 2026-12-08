@@ -38,6 +38,7 @@ function createElement(options = {}) {
     const queries = new Map();
     const element = {
         attributes: new Map(Object.entries(options.attributes || {})),
+        blurred: false,
         classList: new FakeClassList(options.classes),
         focused: false,
         hidden: options.hidden === true,
@@ -57,8 +58,13 @@ function createElement(options = {}) {
         dispatch(name, event) {
             Array.from(listeners.get(name) || []).forEach((listener) => listener(event));
         },
+        blur() {
+            this.blurred = true;
+            this.focused = false;
+        },
         focus() {
             this.focused = true;
+            this.blurred = false;
         },
         getAttribute(name) {
             return this.attributes.has(name) ? this.attributes.get(name) : null;
@@ -145,6 +151,7 @@ function loadHeaderEnvironment() {
     }
 
     const document = {
+        activeElement: null,
         body,
         cookie: '',
         documentElement: createElement(),
@@ -289,15 +296,18 @@ function loadHeaderEnvironment() {
     };
 }
 
-test('mobile search toggles without replacing the input and focuses it', () => {
+test('mobile search focuses on open and blurs active input on close', () => {
     const environment = loadHeaderEnvironment();
 
     environment.context.VOID_Ui.toggleSearch();
     assert.equal(environment.searchForm.classList.contains('opened'), true);
     assert.equal(environment.searchInput.focused, true);
 
+    environment.document.activeElement = environment.searchInput;
     environment.context.VOID_Ui.toggleSearch();
     assert.equal(environment.searchForm.classList.contains('opened'), false);
+    assert.equal(environment.searchInput.focused, false);
+    assert.equal(environment.searchInput.blurred, true);
 });
 
 test('scroll state toggles the return control and pull-up header at their existing thresholds', () => {
@@ -336,6 +346,7 @@ test('mobile navigation preserves modal scroll lock and reset cleanup', () => {
     assert.equal(environment.toggle.classList.contains('pushed'), false);
     assert.equal(environment.header.classList.contains('opened'), false);
     assert.equal(environment.body.classList.contains('modal-open'), false);
+    assert.equal(environment.body.style.top, '');
     assert.equal(environment.document.scrollingElement.scrollTop, 240);
 });
 
@@ -356,6 +367,91 @@ test('setting panel keeps its delayed open and close transition contract', () =>
 
     environment.flushTimer(300);
     assert.equal(environment.settingPanel.hidden, true);
+});
+
+test('closeSettingPanel exits early when already closed without scheduling timers', () => {
+    const environment = loadHeaderEnvironment();
+
+    assert.equal(environment.settingPanel.hidden, true);
+    assert.equal(environment.context.VOID_Ui.settingPanelActive, false);
+    assert.equal(environment.context.VOID_Ui.settingPanelTimer, null);
+
+    environment.context.VOID_Ui.closeSettingPanel();
+    assert.deepEqual(environment.pendingTimerDelays(), []);
+    assert.equal(environment.context.VOID_Ui.settingPanelTimer, null);
+});
+
+test('scrollHandler coalesces scroll work into one rAF, reads before writes, and cancels on unbind', () => {
+    const environment = loadHeaderEnvironment();
+    const frames = new Map();
+    const canceled = [];
+    const ops = [];
+    let nextFrame = 1;
+
+    environment.context.window.requestAnimationFrame = (callback) => {
+        const id = nextFrame++;
+        frames.set(id, callback);
+        return id;
+    };
+    environment.context.window.cancelAnimationFrame = (id) => {
+        canceled.push(id);
+        frames.delete(id);
+    };
+
+    const origGetContentHeight = environment.context.VOID_Util.getContentHeight;
+    environment.context.VOID_Util.getContentHeight = (el) => {
+        ops.push('read:banner');
+        return origGetContentHeight(el);
+    };
+    const origGoTopToggle = environment.goTop.classList.toggle.bind(environment.goTop.classList);
+    environment.goTop.classList.toggle = (name, force) => {
+        ops.push('write:goTop');
+        return origGoTopToggle(name, force);
+    };
+    const origHeaderToggle = environment.header.classList.toggle.bind(environment.header.classList);
+    environment.header.classList.toggle = (name, force) => {
+        ops.push('write:header');
+        return origHeaderToggle(name, force);
+    };
+
+    environment.document.scrollingElement.scrollTop = 900;
+    environment.context.VOID_Ui.scrollHandler();
+    environment.context.VOID_Ui.scrollHandler();
+    assert.equal(frames.size, 1);
+    assert.deepEqual(ops, []);
+
+    const [frameId, frameCb] = Array.from(frames.entries())[0];
+    frames.delete(frameId);
+    frameCb();
+    assert.deepEqual(ops, ['read:banner', 'write:goTop', 'write:header']);
+    assert.equal(environment.goTop.classList.contains('show'), true);
+    assert.equal(environment.header.classList.contains('pull-up'), true);
+
+    environment.context.VOID_Ui.scrollHandler();
+    assert.equal(frames.size, 1);
+    environment.context.VOID_Ui.unbindGlobalEvents();
+    assert.equal(canceled.length, 1);
+    assert.equal(frames.size, 0);
+    assert.equal(environment.context.VOID_Ui.scrollRaf, null);
+});
+
+test('bindDismissEvents skips VOID_Util.clickIn when no dismissible overlay is open', () => {
+    const environment = loadHeaderEnvironment();
+    let clickInCalls = 0;
+    const originalClickIn = environment.context.VOID_Util.clickIn;
+
+    environment.context.VOID_Util.clickIn = (...args) => {
+        clickInCalls += 1;
+        return originalClickIn(...args);
+    };
+
+    environment.context.VOID_Ui.bindDismissEvents();
+    environment.body.dispatch('click', {
+        preventDefault() {},
+        stopPropagation() {},
+        target: createElement()
+    });
+    assert.equal(clickInCalls, 0);
 });
 
 test('login action refresh accepts a trimmed non-empty response', async () => {
@@ -506,6 +602,61 @@ test('PJAX invalidation clears the login action deadline silently', () => {
 
     assert.deepEqual(environment.pendingTimerDelays(), []);
     assert.deepEqual(environment.alerts, []);
+});
+
+test('current-generation AbortError releases login action without alerting or reloading', async () => {
+    const environment = loadHeaderEnvironment();
+    const abortError = new Error('aborted');
+    abortError.name = 'AbortError';
+
+    environment.loginPanel.classList.remove('show');
+    environment.form.classList.add('need-refresh');
+    environment.context.VOID_Ui.toggleLoginForm();
+
+    const actionRequest = environment.context.VOID_Ui.loginActionRequest;
+    environment.fetchCalls[0].reject(abortError);
+    await actionRequest;
+
+    assert.equal(environment.context.VOID_Ui.loginActionRequest, null);
+    assert.equal(environment.context.VOID_Ui.loginActionTimer, null);
+    assert.equal(environment.context.VOID_Ui.loginActionController, null);
+    assert.deepEqual(environment.pendingTimerDelays(), []);
+    assert.deepEqual(environment.alerts, []);
+    assert.equal(environment.reloadCount(), 0);
+});
+
+test('throttle clears pending trailing timers on atleast execution and updates previous in timer callback', () => {
+    const environment = loadHeaderEnvironment();
+    let now = 1000;
+    let calls = 0;
+
+    environment.context.Date = { now: () => now };
+    const throttled = environment.context.VOID_Util.throttle(() => {
+        calls += 1;
+    }, 100, 200);
+
+    throttled();
+    assert.equal(calls, 0);
+    assert.deepEqual(environment.pendingTimerDelays(), [100]);
+
+    // Crossing atleast runs immediately and clears the pending trailing timer.
+    now = 1250;
+    throttled();
+    assert.equal(calls, 1);
+    assert.deepEqual(environment.pendingTimerDelays(), []);
+
+    // Trailing timer execution updates previous so the next call does not immediately double-fire.
+    now = 1300;
+    throttled();
+    assert.deepEqual(environment.pendingTimerDelays(), [100]);
+    now = 1400;
+    environment.flushTimer(100);
+    assert.equal(calls, 2);
+
+    now = 1480;
+    throttled();
+    assert.equal(calls, 2, 'previous updated at 1400 prevents immediate firing at 1480');
+    assert.deepEqual(environment.pendingTimerDelays(), [100]);
 });
 
 test('TOC, click containment, archive toggles, and global listeners use native state', () => {

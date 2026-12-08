@@ -149,7 +149,7 @@ class VOID_Widget_Comments_Archive extends \Widget\Comments\Archive
         </div>
         <div class="comment-actions">
             <a href="<?php $comments->permalink(); ?>"><time datetime="<?php $comments->date('c'); ?>"><?php $singleCommentOptions->beforeDate();
-            echo date('Y-m-d H:i', $comments->created);
+            $comments->date($singleCommentOptions->dateFormat);
             $singleCommentOptions->afterDate(); ?></time></a>
             <?php if ('waiting' == $comments->status) { ?>
             <em class="comment-awaiting-moderation"><?php $singleCommentOptions->commentStatus(); ?></em>
@@ -240,13 +240,18 @@ class VOID_Widget_Comments_Archive extends \Widget\Comments\Archive
             self::pluginHandle()->trigger($plugged)->call('reply', $word, $this);
 
             if (!$plugged) {
-                echo '<a no-pjax href="' . substr($this->permalink, 0, - strlen($this->theId) - 1) . '?replyTo=' . $this->coid .
-                    '#' . $this->parameter->respondId . '" rel="nofollow" data-comment-id="' . $this->theId .
-                    '" data-comment-coid="' . $this->coid .
-                    '" data-reply-word="' . htmlspecialchars((string)$word, ENT_QUOTES, 'UTF-8') .
-                    '" data-cancel-word="' . htmlspecialchars($cancelWord, ENT_QUOTES, 'UTF-8') .
+                $basePermalink = explode('#', (string) $this->permalink, 2)[0];
+                $separator = strpos($basePermalink, '?') === false ? '?' : '&';
+                $safeCoid = (int) $this->coid;
+                $replyHref = $basePermalink . $separator . 'replyTo=' . $safeCoid . '#' . $this->parameter->respondId;
+                $safeTheId = Utils::escapeHtml($this->theId);
+                echo '<a no-pjax href="' . Utils::escapeHtml($replyHref) .
+                    '" rel="nofollow" data-comment-id="' . $safeTheId .
+                    '" data-comment-coid="' . $safeCoid .
+                    '" data-reply-word="' . Utils::escapeHtml($word) .
+                    '" data-cancel-word="' . Utils::escapeHtml($cancelWord) .
                     '" data-reply-state="idle" aria-pressed="false" onclick="return AjaxComment.handleReplyClick(\'' .
-                    $this->theId . '\', ' . $this->coid . ', this);">' . $word . '</a>';
+                    $safeTheId . '\', ' . $safeCoid . ', this);">' . $word . '</a>';
             }
         }
     }
@@ -265,7 +270,9 @@ class VOID_Widget_Comments_Archive extends \Widget\Comments\Archive
 
             if (!$plugged) {
                 $replyId = $this->request->filter('int')->get('replyTo');
-                echo '<a id="cancel-comment-reply-link" href="' . $this->parentContent->permalink . '#' . $this->parameter->respondId .
+                $baseParentPermalink = explode('#', (string) $this->parentContent->permalink, 2)[0];
+                $cancelHref = $baseParentPermalink . '#' . $this->parameter->respondId;
+                echo '<a id="cancel-comment-reply-link" href="' . Utils::escapeHtml($cancelHref) .
                 '" rel="nofollow"' . ($replyId ? '' : ' style="display:none"') . ' onclick="return AjaxComment.cancelActiveReply();">' . $word . '</a>';
             }
         }

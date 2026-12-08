@@ -8,9 +8,13 @@ define('VOID_EMOTE_MANIFEST_DIR', dirname(__DIR__) . '/fixtures/emotes/packs');
 
 class Utils
 {
+    public static $themeBaseUrl = 'https://example.test/usr/themes/VOID';
+    public static $indexThemeCalls = 0;
+
     public static function indexTheme($path)
     {
-        echo 'https://example.test/usr/themes/VOID' . $path;
+        ++self::$indexThemeCalls;
+        echo self::$themeBaseUrl . $path;
     }
 }
 
@@ -93,8 +97,31 @@ assertSameValue(
 $mixedHtml = Contents::parseBiaoQing('<p>前 :bgm(053) 后</p><code>:bgm(053)</code>');
 assertContainsValue('<p>前 <img class="biaoqing biaoqing--bangumi"', $mixedHtml, '普通文本节点中的短码仍会解析');
 assertContainsValue('<code>:bgm(053)</code>', $mixedHtml, '混合 HTML 中的代码短码不解析');
+$scriptWithCodeLiteral = Contents::parseBiaoQing('<script>const s = "<code>:bgm(053)";</script><style>.x{content:":@(高兴)"}</style><p>:@(高兴)</p>');
+assertContainsValue('<script>const s = "<code>:bgm(053)";</script>', $scriptWithCodeLiteral, 'script 内的伪 code 标签和短码原样保留');
+assertContainsValue('<style>.x{content:":@(高兴)"}</style>', $scriptWithCodeLiteral, 'style 内的短码原样保留');
+assertContainsValue('<p><img class="biaoqing" src="https://example.test/usr/themes/VOID/assets/libs/emotes/aru/happy.png"', $scriptWithCodeLiteral, 'script 内未闭合伪 code 标签不污染后续表情解析');
 assertSameValue('', Contents::parseBiaoQing(''), '空内容保持不变');
 assertSameValue(null, Contents::parseBiaoQing(null), '非字符串内容保持不变');
+
+Utils::$indexThemeCalls = 0;
+assertSameValue('<p>无表情普通正文</p>', Contents::parseBiaoQing('<p>无表情普通正文</p>'), '无表情标记直接走快速路径');
+assertSameValue(0, Utils::$indexThemeCalls, '无表情标记时不调用 indexTheme');
+
+Utils::$indexThemeCalls = 0;
+$repeated = Contents::parseBiaoQing(':@(高兴) :@(高兴) :bgm(053) :bgm(053)');
+assertSameValue(1, Utils::$indexThemeCalls, '单次 transform 含多个表情时只解析一次 themeUrl');
+assertSameValue(2, substr_count($repeated, '/aru/happy.png"'), '重复静态表情全部正确渲染');
+assertSameValue(2, substr_count($repeated, '/bangumi/poster/053.webp"'), '重复 Bangumi 表情全部正确渲染');
+
+Utils::$themeBaseUrl = 'https://cdn.example.test/themes/VOID';
+$swappedTheme = Contents::parseBiaoQing(':@(高兴)');
+assertContainsValue(
+    'src="https://cdn.example.test/themes/VOID/assets/libs/emotes/aru/happy.png"',
+    $swappedTheme,
+    '切换 themeUrl 后不使用过期渲染缓存'
+);
+Utils::$themeBaseUrl = 'https://example.test/usr/themes/VOID';
 
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} contract test(s) failed.\n");

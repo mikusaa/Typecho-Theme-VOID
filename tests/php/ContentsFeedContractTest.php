@@ -93,6 +93,27 @@ feedContractAssertSame(
     'Feed 中普通引用保持不变'
 );
 
+$textWithAttrWords = '<p class="lead" no-pjax data-void-x="1">Add loading="lazy" or no-pjax or class="demo" or style="color:red" or data-test="1"</p>';
+feedContractAssertSame(
+    '<p>Add loading="lazy" or no-pjax or class="demo" or style="color:red" or data-test="1"</p>',
+    Contents::contentEx($textWithAttrWords, $feed, null),
+    'Feed 属性清理只作用于 HTML 标签，不破坏纯文本中的属性字面量'
+);
+
+$attrValueWithKeywords = '<a class="btn" no-pjax title="use loading=&quot;lazy&quot; no-pjax" href="https://example.test/">链接</a>';
+feedContractAssertSame(
+    '<a title="use loading=&quot;lazy&quot; no-pjax" href="https://example.test/">链接</a>',
+    Contents::contentEx($attrValueWithKeywords, $feed, null),
+    'Feed 属性清理不误伤其他属性值内的字面量'
+);
+
+$scriptInFeed = '<script class="demo">const s = "<div class=\\"keep\\" no-pjax data-a=\\"1\\">";</script><p class="drop">正文</p>';
+feedContractAssertSame(
+    '<script>const s = "<div class=\\"keep\\" no-pjax data-a=\\"1\\">";</script><p>正文</p>',
+    Contents::contentEx($scriptInFeed, $feed, null),
+    'Feed 属性清理跳过 raw-text 元素体'
+);
+
 $functionsSource = file_get_contents(dirname(__DIR__, 2) . '/functions.php');
 foreach (array('contentEx_999', 'excerptEx_999', 'shouldTruncateFeed', 'feedFullText', 'feedContentMode') as $retired) {
     feedContractAssertNotContains($retired, $functionsSource, '主题初始化不再包含 ' . $retired);

@@ -1,9 +1,10 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const vm = require('node:vm');
+const { readHeaderModule } = require('./helpers/header-source.cjs');
 const { readVoidModule } = require('./helpers/void-source.cjs');
 
-const ajaxCommentSource = readVoidModule('comments');
+const ajaxCommentSource = [readHeaderModule('util'), readVoidModule('comments')].join('\n');
 
 class FakeFormData {
     constructor(form) {
@@ -647,4 +648,153 @@ test('a hung submit times out, keeps the draft, and ignores the late response', 
             runtime.ajaxComment.cancelSubmit();
         }
     }
+});
+
+test('comment count normalizes server markup without .num so 1 increments to 2 and 0 increments to 1', () => {
+    function makeNode(tagName, text = '') {
+        return {
+            children: [],
+            className: '',
+            tagName,
+            _text: text,
+            get firstChild() {
+                return this.children[0] || null;
+            },
+            get textContent() {
+                return this.children.length
+                    ? this.children.map((child) => child.textContent).join('')
+                    : this._text;
+            },
+            set textContent(value) {
+                this.children = [];
+                this._text = String(value);
+            },
+            appendChild(child) {
+                this.children.push(child);
+                return child;
+            },
+            removeChild(child) {
+                const index = this.children.indexOf(child);
+                if (index !== -1) this.children.splice(index, 1);
+                return child;
+            },
+            querySelector(selector) {
+                if (selector === '.num') {
+                    return this.children.find((child) => child.className === 'num') || null;
+                }
+                return null;
+            }
+        };
+    }
+
+    for (const [initialText, expectedNum, expectedFull] of [
+        ['已有 1 条评论', '2', '已有 2 条评论'],
+        ['评论列表', '1', '已有 1 条评论']
+    ]) {
+        const form = new FakeForm();
+        const commentNum = makeNode('SPAN', initialText);
+        const document = Object.assign(createDocument(() => form), {
+            createElement(tag) {
+                return makeNode(tag.toUpperCase());
+            },
+            createTextNode(text) {
+                return { textContent: String(text) };
+            },
+            querySelector(selector) {
+                if (selector === '#comment-form') return form;
+                if (selector === '.comment-num') return commentNum;
+                if (selector === '.comment-num .num') return commentNum.querySelector('.num');
+                return null;
+            }
+        });
+        const VOID = { alert() {}, initEmoteContent() {} };
+        const { ajaxComment } = loadAjaxComment({ document, VOID });
+
+        ajaxComment.bindClick = () => {};
+        ajaxComment.applyThreadPanels = () => {};
+        ajaxComment.finish(form, { parentCoid: '', text: form.fields['#textarea'].value });
+
+        assert.equal(commentNum.querySelector('.num').textContent, expectedNum);
+        assert.equal(commentNum.textContent, expectedFull);
+    }
+});
+
+test('a post-insertion UI error after success does not trigger failSubmit or leak submit lock', async () => {
+    const form = new FakeForm();
+    const document = createDocument(() => form);
+    document.importNode = (node) => node;
+    const fresh = commentNode(77);
+    const list = commentList([]);
+    const errors = [];
+    const parsed = responseDocument({ nodes: [fresh] });
+    const fetch = () => Promise.resolve({
+        ok: true,
+        text: () => Promise.resolve('<html>ok</html>'),
+        url: `${form.action}#comment-77`
+    });
+    const runtime = loadAjaxComment({
+        document,
+        fetch,
+        window: {
+            VOID_Content: {
+                highlight() {
+                    throw new Error('highlight failed');
+                }
+            },
+            VOID_Ui: { checkScrollTop() {}, scrollToWithHeader() {} },
+            clearTimeout() {},
+            setTimeout() { return 1; }
+        }
+    });
+    runtime.context.console = {
+        error(message, error) {
+            errors.push({ error, message });
+        }
+    };
+    runtime.ajaxComment.parseCommentResponse = () => parsed;
+    runtime.ajaxComment.ensureCommentList = () => list;
+    runtime.ajaxComment.isNewestCommentPage = () => true;
+    runtime.ajaxComment.bindClick = () => {};
+    runtime.ajaxComment.applyThreadPanels = () => {};
+    runtime.ajaxComment.bindSubmit();
+
+    form.dispatchSubmit();
+    await settle();
+
+    assert.deepEqual(runtime.alerts, ['评论成功！']);
+    assert.equal(runtime.ajaxComment.submitToken, null);
+    assert.equal(runtime.ajaxComment.newID, '');
+    assert.equal(form.button.disabled, false);
+    assert.equal(errors.length, 1);
+});
+
+test('finish passes the inserted comment to VOID_Content.highlight and skips highlight when absent', () => {
+    const form = new FakeForm();
+    const fresh = commentNode(88);
+    const document = createDocument(() => form);
+    const highlightArgs = [];
+    const runtime = loadAjaxComment({
+        document,
+        VOID: { alert() {}, initEmoteContent() {} },
+        window: {
+            VOID_Content: {
+                highlight(root) {
+                    highlightArgs.push(root);
+                }
+            },
+            VOID_Ui: { checkScrollTop() {}, scrollToWithHeader() {} },
+            clearTimeout() {},
+            setTimeout() { return 1; }
+        }
+    });
+    runtime.ajaxComment.bindClick = () => {};
+    runtime.ajaxComment.applyThreadPanels = () => {};
+
+    runtime.ajaxComment.newID = '';
+    runtime.ajaxComment.finish(form, { parentCoid: '', text: '' });
+    assert.deepEqual(highlightArgs, [], 'missing newComment must skip highlight');
+
+    runtime.ajaxComment.newID = '88';
+    runtime.ajaxComment.finish(form, { parentCoid: '', text: '' }, fresh);
+    assert.deepEqual(highlightArgs, [fresh]);
 });

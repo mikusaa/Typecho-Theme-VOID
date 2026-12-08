@@ -123,6 +123,13 @@ foreach ($invalidLegacy as $source => $message) {
 $once = Contents::parseAlerts('<blockquote><p>[!TIP]<br>幂等</p></blockquote>');
 alertContractAssertSame($once, Contents::parseAlerts($once), '重复解析不重复标题或 class');
 
+$mixedNoticeAndParagraphs = '<p>普通段落 <strong>带内联</strong></p><p>[notice]混合提示[/notice]</p><blockquote><p>[!TIP]<br>后续提示</p></blockquote>';
+alertContractAssertSame(
+    '<p>普通段落 <strong>带内联</strong></p><blockquote class="void-alert void-alert--note"><p class="void-alert__title">说明</p><p>混合提示</p></blockquote><blockquote class="void-alert void-alert--tip"><p class="void-alert__title">提示</p><p>后续提示</p></blockquote>',
+    Contents::parseAlerts($mixedNoticeAndParagraphs),
+    '普通段落跳过后仍正确解析后续旧 notice 与 GitHub Alert'
+);
+
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} alert contract test(s) failed.\n");
     exit(1);

@@ -6,9 +6,9 @@ var VOID = {
     emoteContentObserver: null,
     typographyGeneration: 0,
 
-    safeRunPangu: function () {
+    safeRunPangu: function (root) {
         try {
-            VOID_Content.pangu();
+            VOID_Content.pangu(root);
         } catch (err) {
             console.error('Pangu init failed:', err);
         }
@@ -34,7 +34,7 @@ var VOID = {
         return true;
     },
 
-    scheduleTypography: function () {
+    scheduleTypography: function (panguRoot) {
         var generation = ++this.typographyGeneration;
         var container = VOID_Content.getMathContainer();
         var mathJaxLoadPromise = VOID_Content.prepareMath(container);
@@ -49,7 +49,7 @@ var VOID = {
                 return;
             }
 
-            VOID.safeRunPangu();
+            VOID.safeRunPangu(panguRoot);
             VOID_Content.bigfoot();
             VOID_Content.math(container, generation, mathJaxLoadPromise);
             VOID_Content.hyphenate();
@@ -131,6 +131,7 @@ var VOID = {
                 var options = VOID.resolvePjaxOptions(arguments);
 
                 if (AjaxComment.isCommentPjaxRequest(options)) {
+                    VOID.destroyEmotes();
                     AjaxComment.beforePjaxReplace();
                     return;
                 }
@@ -210,45 +211,65 @@ var VOID = {
         this.pjaxAbortRestorePending = false;
     },
 
-    // 初始化单页应用
-    init: function () {
-        /* 初始化 UI */
-        VOID_Ui.checkHeader();
-        if (typeof VOID_CardCover !== 'undefined') {
-            VOID_CardCover.init(document.getElementById('pjax-container'));
-        }
-        VOID_Ui.MasonryCtrler.init();
-        VOID_Ui.DarkModeSwitcher.checkColorScheme();
+    initPageContent: function (options) {
+        var isPjax = !!(options && options.isPjax);
+        var container = document.getElementById('pjax-container');
+        var scope = container || document;
+
         VOID_Content.parseBoardThumbs();
         VOID_Gallery.init();
         VOID_PhotoSets.init();
         VOID_PhotoSwipe.init();
         VOID_RewardDialog.init();
+
+        if (typeof VOID_CardCover !== 'undefined') {
+            VOID_CardCover.init(container);
+        }
+        VOID_Ui.MasonryCtrler.init();
         VOID_Ui.lazyload();
-        VOID_Ui.headroom();
 
         VOID_Content.countWords();
         VOID_Content.parseDetails();
-        VOID_Content.parseTables(document.getElementById('pjax-container') || document);
+        VOID_Content.parseTables(scope);
         VOID_Content.parseTOC();
         if (typeof VOID_ControllerPanel !== 'undefined') {
-            VOID_ControllerPanel.init();
+            if (isPjax) {
+                VOID_ControllerPanel.refresh();
+            } else {
+                VOID_ControllerPanel.init();
+            }
         }
         VOID_Content.highlight();
         VOID_Content.parseUrl();
-        VOID.scheduleTypography();
+        VOID.scheduleTypography(isPjax ? scope : undefined);
+        if (isPjax) {
+            loadClipboard();
+        }
 
         VOID_Vote.reload();
         VOID.initEmotes();
         AjaxComment.init();
         VOID_Ui.checkScrollTop();
+    },
 
+    // 初始化单页应用
+    init: function () {
+        /* 初始化 UI */
+        VOID_Ui.checkHeader();
+        VOID_Ui.DarkModeSwitcher.checkColorScheme();
+        VOID_Ui.headroom();
+        this.initPageContent({ isPjax: false });
         VOID_Ui.bindDismissEvents();
     },
 
     initEmotes: function () {
         var container = document.getElementById('void-comment-emotes');
         var target = document.getElementById('textarea');
+
+        if (this.emotePicker && typeof this.emotePicker.destroy === 'function') {
+            this.emotePicker.destroy();
+        }
+        this.emotePicker = null;
 
         if (window.VoidEmotes && container && target) {
             this.emotePicker = window.VoidEmotes.mount({
@@ -296,6 +317,7 @@ var VOID = {
         VOID_PhotoSwipe.destroy();
         VOID_Gallery.suspend();
         VOID_PhotoSets.destroy();
+        VOID_Content.destroyBigfoot();
         VOID.destroyEmotes();
         VOID_Ui.reset();
     },
@@ -306,47 +328,15 @@ var VOID = {
             && typeof VOID_GalleryLazyload.destroy === 'function') {
             VOID_GalleryLazyload.destroy();
         }
-        if (VOID_Ui && typeof VOID_Ui.invalidateLoginAction === 'function') {
-            VOID_Ui.invalidateLoginAction();
-        }
+        VOID_Ui.invalidateLoginAction();
         VOID_Ui.MasonryCtrler.destroy();
     },
 
     // PJAX 结束后
     afterPjax: function () {
         NProgress.done();
-
-        VOID_Content.parseBoardThumbs();
-
-        VOID_Gallery.init();
-        VOID_PhotoSets.init();
-        VOID_PhotoSwipe.init();
-        VOID_RewardDialog.init();
-
         VOID_Ui.invalidateLoginAction();
-
-        if (typeof VOID_CardCover !== 'undefined') {
-            VOID_CardCover.init(document.getElementById('pjax-container'));
-        }
-        VOID_Ui.MasonryCtrler.init();
-        VOID_Ui.lazyload();
-
-        VOID_Content.countWords();
-        VOID_Content.parseDetails();
-        VOID_Content.parseTables(document.getElementById('pjax-container') || document);
-        VOID_Content.parseTOC();
-        if (typeof VOID_ControllerPanel !== 'undefined') {
-            VOID_ControllerPanel.refresh();
-        }
-        VOID_Content.parseUrl();
-        VOID_Content.highlight();
-        VOID.scheduleTypography();
-        loadClipboard();
-
-        VOID_Vote.reload();
-        VOID.initEmotes();
-        AjaxComment.init();
-        VOID_Ui.checkScrollTop();
+        this.initPageContent({ isPjax: true });
     },
 
     endPjax: function () {
@@ -360,16 +350,20 @@ var VOID = {
         var message = document.createElement('div');
         var messages;
         var messageHeight;
+        var tops = [];
+        var index;
         message.className = 'msg';
         message.id = 'msg' + id;
         message.textContent = content == null ? '' : String(content);
         document.body.insertBefore(message, document.body.firstChild);
         messages = document.querySelectorAll('.msg');
         messageHeight = message.offsetHeight;
-        for (var index = 0; index < messages.length; index++) {
-            if (messages[index] !== message) {
-                messages[index].style.top = messages[index].getBoundingClientRect().top
-                    + messageHeight + 20 + 'px';
+        for (index = 0; index < messages.length; index++) {
+            tops.push(messages[index] !== message ? messages[index].getBoundingClientRect().top : null);
+        }
+        for (index = 0; index < messages.length; index++) {
+            if (tops[index] !== null) {
+                messages[index].style.top = tops[index] + messageHeight + 20 + 'px';
             }
         }
         message.classList.add('show');

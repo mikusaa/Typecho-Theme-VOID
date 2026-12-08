@@ -4,6 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const sass = require('sass');
+const { readHeaderModule } = require('./helpers/header-source.cjs');
 const { readVoidModule, readVoidSource } = require('./helpers/void-source.cjs');
 
 class FakeClassList {
@@ -161,17 +162,39 @@ class FakeElement {
     }
 
     matchesSelector(selector) {
+        if (selector.includes(',')) {
+            return selector.split(',').some((part) => this.matchesSelector(part.trim()));
+        }
         if (selector === 'img[data-void-image-content]') {
             return this.tagName === 'IMG' && this.hasAttribute('data-void-image-content');
         }
         if (selector === 'a[data-void-image-zoom]') {
             return this.tagName === 'A' && this.hasAttribute('data-void-image-zoom');
         }
+        if (selector === '[data-void-image-zoom]') {
+            return this.hasAttribute('data-void-image-zoom');
+        }
         if (selector === 'figure[data-void-image-item]') {
             return this.tagName === 'FIGURE' && this.hasAttribute('data-void-image-item');
         }
+        if (selector === '[data-void-image-item]') {
+            return this.hasAttribute('data-void-image-item');
+        }
         if (selector === '[data-void-gallery-set]') {
             return this.hasAttribute('data-void-gallery-set');
+        }
+        if (selector === 'article') {
+            return this.tagName === 'ARTICLE';
+        }
+        if (selector === '[hidden]') {
+            return !!(this.hidden || this.hasAttribute('hidden'));
+        }
+        if (selector === '[contenteditable="true"]') {
+            return this.getAttribute('contenteditable') === 'true';
+        }
+        if (selector === 'button' || selector === 'a' || selector === 'input'
+            || selector === 'select' || selector === 'textarea') {
+            return this.tagName === selector.toUpperCase();
         }
         if (selector === '[data-void-reward-link]') {
             return this.hasAttribute('data-void-reward-link');
@@ -189,6 +212,17 @@ class FakeElement {
             return this.hasAttribute('data-void-photo-next');
         }
         return false;
+    }
+
+    closest(selector) {
+        let current = this;
+        while (current) {
+            if (typeof current.matchesSelector === 'function' && current.matchesSelector(selector)) {
+                return current;
+            }
+            current = current.parentNode;
+        }
+        return null;
     }
 
     querySelector(selector) {
@@ -493,7 +527,7 @@ function loadVoid(options = {}) {
         window
     };
     vm.runInNewContext(
-        readVoidSource(),
+        [readHeaderModule('util'), readVoidSource()].join('\n'),
         context
     );
     return { context, document, PhotoSwipeLightbox, window };
@@ -585,7 +619,7 @@ function createStripFixture(options = {}) {
 }
 
 function createStripControlFixture(options = {}) {
-    const { context } = loadVoid(options);
+    const { context, window } = loadVoid(options);
     const root = new FakeElement('main');
     const set = new FakeElement('div');
     const figures = [];
@@ -613,7 +647,7 @@ function createStripControlFixture(options = {}) {
     root.querySelectorAll = (selector) => selector === '[data-void-photo-set]' ? [set] : [];
     context.VOID_PhotoSets.init(root);
 
-    return { context, figures, root, set };
+    return { context, figures, root, set, window };
 }
 
 test('photo layout classification and dimension priority are deterministic', () => {
@@ -846,7 +880,7 @@ test('strip pointercancel releases capture without suppressing the next click', 
 });
 
 test('strip controls progressively expose adjacent photos and restore the source DOM on destroy', () => {
-    const { context, root, set } = createStripControlFixture({ now: () => 1000 });
+    const { context, root, set, window } = createStripControlFixture({ now: () => 1000 });
     const frame = set.parentNode;
     const controls = frame.children[0];
     const previous = controls.querySelector('[data-void-photo-prev]');
@@ -864,11 +898,15 @@ test('strip controls progressively expose adjacent photos and restore the source
     assert.ok(set.scrollLeft > 0);
 
     set.dispatch('scroll');
+    window.flushAnimationFrames();
     assert.equal(previous.hidden, false);
     assert.equal(previous.disabled, false);
 
     set.scrollLeft = set.scrollWidth - set.clientWidth;
     set.dispatch('scroll');
+    set.dispatch('scroll');
+    assert.equal(window.animationFrames.size, 1, 'scroll events coalesce into one rAF');
+    window.flushAnimationFrames();
     assert.equal(next.hidden, true);
     assert.equal(next.disabled, true);
 
@@ -877,6 +915,64 @@ test('strip controls progressively expose adjacent photos and restore the source
     assert.equal(root.children.includes(frame), false);
     assert.equal(previous.listenerCount('click'), 0);
     assert.equal(next.listenerCount('click'), 0);
+});
+
+test('PhotoSets shares one rAF-throttled resize listener, batches strip updates, and skips hydrated semantic figures', () => {
+    const { context, window } = loadVoid();
+    const root = new FakeElement('main');
+    const firstSet = new FakeElement('div');
+    const secondSet = new FakeElement('div');
+    const figure = new FakeElement('figure');
+    const image = new FakeElement('img');
+    let applySizeCalls = 0;
+
+    firstSet.setAttribute('data-void-photo-layout', 'strip');
+    firstSet.clientWidth = 300;
+    firstSet.scrollWidth = 900;
+    secondSet.setAttribute('data-void-photo-layout', 'strip');
+    secondSet.clientWidth = 300;
+    secondSet.scrollWidth = 300;
+    root.appendChild(firstSet);
+    root.appendChild(secondSet);
+
+    figure.setAttribute('data-void-image-item', '');
+    figure.setAttribute('data-void-image-width', '800');
+    figure.setAttribute('data-void-image-height', '600');
+    figure.style.setProperty('--void-image-ratio', String(800 / 600));
+    image.setAttribute('data-void-image-content', '');
+    image.setAttribute('width', '800');
+    image.setAttribute('height', '600');
+    figure.appendChild(image);
+
+    root.querySelectorAll = (selector) => {
+        if (selector === 'figure[data-void-image-item]') return [figure];
+        if (selector === '[data-void-photo-set]') return [firstSet, secondSet];
+        return [];
+    };
+
+    const originalApply = context.VOID_Content.applyFigureSize;
+    context.VOID_Content.applyFigureSize = (...args) => {
+        applySizeCalls += 1;
+        return originalApply.apply(context.VOID_Content, args);
+    };
+
+    context.VOID_PhotoSets.init(root);
+    assert.equal(applySizeCalls, 0, 'pre-hydrated semantic figures must skip applyFigureSize');
+    assert.equal(window.listenerCount('resize'), 1, 'multiple strips must share one resize listener');
+    assert.equal(firstSet.parentNode.classList.contains('is-overflowing'), true);
+    assert.equal(secondSet.parentNode.classList.contains('is-overflowing'), false);
+
+    secondSet.scrollWidth = 700;
+    window.dispatch('resize');
+    window.dispatch('resize');
+    assert.equal(window.animationFrames.size, 1);
+    window.flushAnimationFrames();
+    assert.equal(secondSet.parentNode.classList.contains('is-overflowing'), true);
+
+    window.dispatch('resize');
+    context.VOID_PhotoSets.destroy();
+    assert.equal(window.listenerCount('resize'), 0);
+    assert.equal(window.animationFrames.size, 0);
 });
 
 test('strip controls use instant scrolling when reduced motion is enabled', () => {
@@ -1113,6 +1209,15 @@ test('PhotoSwipe padding combines responsive spacing with valid safe-area insets
         { ...context.VOID_PhotoSwipe.__test.getPadding({ x: 390, y: 844 }) },
         { top: 16, right: 12, bottom: 16, left: 12 }
     );
+
+    let computedStyleCalls = 0;
+    const origGetComputedStyle = window.getComputedStyle.bind(window);
+    window.getComputedStyle = (el) => {
+        computedStyleCalls += 1;
+        return origGetComputedStyle(el);
+    };
+    context.VOID_PhotoSwipe.__test.getPadding({ x: 390, y: 844 });
+    assert.equal(computedStyleCalls, 1, 'getPadding must call getComputedStyle only once');
 });
 
 test('PhotoSwipe keeps VOID Space and Enter closing without overriding viewer controls', () => {
@@ -1351,6 +1456,61 @@ test('PhotoSwipe adapter init and destroy are idempotent across PJAX reconstruct
     context.VOID_PhotoSwipe.destroy();
     assert.equal(secondLightbox.destroyCount, 1);
     assert.equal(root.listenerCount('click'), 0);
+});
+
+test('PhotoSwipe avoids duplicate item calculation, short-circuits cover crop, and skips hidden rows', () => {
+    const { context, document, window } = loadVoid();
+    const root = new FakeElement('main');
+    const article = new FakeElement('article');
+    const visible = createSource(article, {
+        href: '/cover.jpg',
+        objectFit: 'cover'
+    });
+    const hiddenRow = new FakeElement('div');
+    hiddenRow.hidden = true;
+    hiddenRow.setAttribute('hidden', '');
+    const hiddenSource = createSource(hiddenRow, { href: '/hidden-row.jpg' });
+    article.appendChild(hiddenRow);
+    root.appendChild(article);
+    document.root = root;
+
+    let visibleRectCalls = 0;
+    visible.image.getBoundingClientRect = () => {
+        visibleRectCalls += 1;
+        return { left: 0, top: 0, width: 100, height: 100 };
+    };
+    let hiddenRectCalls = 0;
+    hiddenSource.image.getBoundingClientRect = () => {
+        hiddenRectCalls += 1;
+        return { left: 0, top: 0, width: 0, height: 0 };
+    };
+    let hiddenStyleCalls = 0;
+    const origStyle = window.getComputedStyle.bind(window);
+    window.getComputedStyle = (el) => {
+        if (el === hiddenSource.image) {
+            hiddenStyleCalls += 1;
+        }
+        return origStyle(el);
+    };
+
+    context.VOID_PhotoSwipe.init(root);
+    let itemDataCallsForClicked = 0;
+    const origGetItemData = context.VOID_PhotoSwipe.getItemData.bind(context.VOID_PhotoSwipe);
+    context.VOID_PhotoSwipe.getItemData = (link, options) => {
+        if (link === visible.link) {
+            itemDataCallsForClicked += 1;
+        }
+        return origGetItemData(link, options);
+    };
+
+    const click = preventableEvent({ clientX: 50, clientY: 60, target: visible.image });
+    root.dispatch('click', click);
+    assert.equal(click.defaultPrevented, true);
+    assert.equal(itemDataCallsForClicked, 1, 'clicked link item data must be built once');
+    assert.equal(visibleRectCalls, 0, 'objectFit cover must short-circuit before getBoundingClientRect');
+    assert.equal(hiddenRectCalls, 0, 'hidden row images must skip getBoundingClientRect');
+    assert.equal(hiddenStyleCalls, 0, 'hidden row images must skip getComputedStyle');
+    context.VOID_PhotoSwipe.destroy();
 });
 
 test('PhotoSwipe adapter leaves modified, alternate-target, and invalid image links native', () => {

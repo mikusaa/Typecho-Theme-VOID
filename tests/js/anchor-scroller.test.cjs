@@ -6,6 +6,7 @@ const { readVoidSource } = require('./helpers/void-source.cjs');
 
 // VOID_AnchorScroller delegates smooth movement to VOID_SmoothScroller.
 const scrollerSource = [
+    readHeaderModule('util'),
     readHeaderModule('smooth-scroller'),
     readHeaderModule('anchor-scroller')
 ].join('\n');
@@ -21,6 +22,7 @@ test('TOC links enable delayed-layout stabilization', () => {
 
 function createEnvironment(options = {}) {
     const listeners = new Map();
+    const listenerOptions = new Map();
     const frames = new Map();
     const timers = new Map();
     const observers = [];
@@ -84,10 +86,11 @@ function createEnvironment(options = {}) {
 
     const window = {
         ResizeObserver: options.withoutResizeObserver ? undefined : FakeResizeObserver,
-        addEventListener(name, listener) {
+        addEventListener(name, listener, eventOptions) {
             const current = listeners.get(name) || [];
             if (!current.includes(listener)) current.push(listener);
             listeners.set(name, current);
+            listenerOptions.set(name, eventOptions);
         },
         cancelAnimationFrame(id) {
             frames.delete(id);
@@ -152,6 +155,12 @@ function createEnvironment(options = {}) {
         },
         listenerCount(name) {
             return (listeners.get(name) || []).length;
+        },
+        listenerOption(name) {
+            return listenerOptions.get(name);
+        },
+        pendingFrameCount() {
+            return frames.size;
         },
         observers,
         setTargetDocumentTop(value) {
@@ -304,4 +313,87 @@ test('growing content keeps the original anchor when the control stays visible',
     }, { keepVisible: footer });
     assert.equal(page.scrollTop, 900);
     assert.equal(fixture.target.getBoundingClientRect().top, 100);
+});
+
+test('smooth scroller clamps to scrollHeight, stops when stuck at boundary, and uses passive listeners', () => {
+    const fixture = createEnvironment();
+    const smooth = fixture.context.VOID_SmoothScroller;
+    const results = [];
+
+    // Short page: scrollHeight < clientHeight must clamp to 0 without looping.
+    fixture.documentElement.scrollHeight = 500;
+    fixture.documentElement.clientHeight = 800;
+    fixture.documentElement.scrollTop = 0;
+    smooth.scrollTo(400, 0, (completed) => results.push(completed));
+    assert.equal(fixture.documentElement.scrollTop, 0);
+    assert.equal(smooth.target, null);
+    assert.deepEqual(results, [true]);
+
+    // Real boundary clamp: browser refuses scrollTop past 600 even though scrollHeight says 5000.
+    let rawScrollTop = 580;
+    Object.defineProperty(fixture.documentElement, 'scrollTop', {
+        configurable: true,
+        get() {
+            return rawScrollTop;
+        },
+        set(value) {
+            rawScrollTop = Math.min(600, Math.max(0, value));
+        }
+    });
+    fixture.documentElement.scrollHeight = 5000;
+    smooth.scrollTo(1200, 0, (completed) => results.push(completed));
+    assert.equal(fixture.listenerOption('wheel').passive, true);
+    assert.equal(fixture.listenerOption('touchstart').passive, true);
+    assert.equal(fixture.listenerCount('test'), 0, 'IE11 passive probe must be removed');
+    fixture.flushFrame(16);
+    assert.equal(rawScrollTop, 600);
+    assert.equal(smooth.target, null, 'stuck scrollTop must terminate animation');
+    assert.equal(fixture.pendingFrameCount(), 0);
+    assert.deepEqual(results, [true, true]);
+});
+
+test('smooth scroller jumps immediately under prefers-reduced-motion', () => {
+    const fixture = createEnvironment({ reducedMotion: true });
+    const smooth = fixture.context.VOID_SmoothScroller;
+    const results = [];
+
+    smooth.scrollTo(1000, -60, (completed) => results.push(completed));
+
+    assert.equal(fixture.documentElement.scrollTop, 940);
+    assert.equal(smooth.target, null);
+    assert.equal(fixture.pendingFrameCount(), 0);
+    assert.equal(fixture.listenerCount('wheel'), 0);
+    assert.deepEqual(results, [true]);
+});
+
+test('synchronous anchor start skips interaction bindings and align measures target rect once', () => {
+    const fixture = createEnvironment();
+    const scroller = fixture.context.VOID_AnchorScroller;
+    let rectCalls = 0;
+    let toggleCalls = 0;
+    const origRect = fixture.target.getBoundingClientRect.bind(fixture.target);
+    fixture.target.getBoundingClientRect = () => {
+        rectCalls += 1;
+        return origRect();
+    };
+    const origToggle = fixture.documentElement.classList.toggle.bind(fixture.documentElement.classList);
+    fixture.documentElement.classList.toggle = (name, active) => {
+        toggleCalls += 1;
+        return origToggle(name, active);
+    };
+
+    // Numeric target completes synchronously without binding listeners or toggling lock class (other than stop()).
+    toggleCalls = 0;
+    assert.equal(scroller.start(200), true);
+    assert.equal(fixture.documentElement.scrollTop, 200);
+    assert.equal(fixture.listenerCount('wheel'), 0);
+    assert.equal(toggleCalls, 1); // only from initial stop()
+
+    // Non-stabilized auto alignment measures rect once and never binds interaction listeners.
+    rectCalls = 0;
+    toggleCalls = 0;
+    assert.equal(scroller.start('#target', 0, { behavior: 'auto', stabilize: false }), true);
+    assert.equal(rectCalls, 1);
+    assert.equal(fixture.listenerCount('wheel'), 0);
+    assert.equal(toggleCalls, 1); // only from initial stop()
 });

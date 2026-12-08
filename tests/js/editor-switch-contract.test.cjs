@@ -235,6 +235,24 @@ test('switch interaction contracts remain synchronized with the native select', 
     assert.equal(environment.select.val(), '1');
     assert.equal(control.attr('aria-checked'), 'true');
 
+    let repeatedPrevented = false;
+    control.trigger('keydown', {
+        key: ' ',
+        repeat: true,
+        preventDefault() {
+            repeatedPrevented = true;
+        }
+    });
+    assert.equal(repeatedPrevented, true);
+    assert.equal(environment.select.val(), '1', 'repeated keydown must not toggle the switch');
+
+    control.trigger('keydown', {
+        key: 'Enter',
+        originalEvent: { repeat: true },
+        preventDefault() {}
+    });
+    assert.equal(environment.select.val(), '1', 'jQuery-wrapped repeated keydown must not toggle the switch');
+
     environment.select.prop('disabled', true).trigger('change');
     assert.equal(control.prop('disabled'), true);
     control.trigger('click');

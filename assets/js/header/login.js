@@ -62,11 +62,13 @@ VOID_Ui.refreshLoginAction = function (form) {
             form.classList.remove('need-refresh');
         }
     }, function (error) {
-        if (generation !== VOID_Ui.loginActionGeneration
-            || (error && error.name === 'AbortError')) {
+        if (generation !== VOID_Ui.loginActionGeneration) {
             return;
         }
         VOID_Ui.releaseLoginAction();
+        if (error && error.name === 'AbortError') {
+            return;
+        }
         VOID_Ui.handleLoginActionError();
     });
     return VOID_Ui.loginActionRequest;

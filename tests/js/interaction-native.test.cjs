@@ -179,6 +179,7 @@ function loadVote(options = {}) {
         ok: true,
         json: () => Promise.resolve({ code: 200 })
     }));
+    const cookieReads = [];
     const context = vm.createContext({
         JSON,
         Promise,
@@ -190,6 +191,7 @@ function loadVote(options = {}) {
         VOIDConfig: { votePath: 'https://blog.example.test/action/void?' },
         VOID_Util: {
             getCookie(name) {
+                cookieReads.push(name);
                 return cookies.has(name) ? cookies.get(name) : null;
             },
             setCookie(name, value, lifetime) {
@@ -228,6 +230,7 @@ function loadVote(options = {}) {
     vm.runInContext(interactionsSource.slice(start, end), context);
     return {
         alerts,
+        cookieReads,
         cookieWrites,
         cookies,
         fetchCalls,
@@ -245,13 +248,14 @@ function createBottomEnvironment(options = {}) {
     const body = new FakeElement('body');
     const pre = new FakeElement('pre');
     const code = new FakeElement('code', 'const answer = 42;');
-    const uptime = new FakeElement('span');
+    const uptime = options.withoutUptime ? null : new FakeElement('span');
     const readyListeners = [];
     const intervals = [];
     const alerts = [];
     const clipboardWrites = [];
     const document = {
         body,
+        hidden: false,
         readyState: 'loading',
         addEventListener(name, listener, listenerOptions) {
             readyListeners.push({ listener, name, options: listenerOptions });
@@ -286,11 +290,20 @@ function createBottomEnvironment(options = {}) {
     };
     pre.appendChild(code);
     body.appendChild(pre);
-    body.appendChild(uptime);
+    if (uptime) {
+        body.appendChild(uptime);
+    }
 
+    let dateParseCalls = 0;
+    let currentTime = '2020-01-03T01:02:03Z';
     class FixedDate extends Date {
         constructor(...args) {
-            super(...(args.length ? args : ['2020-01-03T01:02:03Z']));
+            super(...(args.length ? args : [currentTime]));
+        }
+
+        static parse(value) {
+            dateParseCalls += 1;
+            return Date.parse(value);
         }
     }
 
@@ -323,7 +336,7 @@ function createBottomEnvironment(options = {}) {
         },
         VOIDConfig: {
             PJAX: true,
-            buildTime: '2020-01-01T00:00:00Z'
+            buildTime: 'buildTime' in options ? options.buildTime : '2020-01-01T00:00:00Z'
         },
         document,
         navigator,
@@ -338,10 +351,14 @@ function createBottomEnvironment(options = {}) {
         clipboardWrites,
         code,
         context,
+        dateParseCalls: () => dateParseCalls,
         document,
         intervals,
         pre,
         readyListeners,
+        setCurrentTime(value) {
+            currentTime = value;
+        },
         uptime
     };
 }
@@ -385,6 +402,31 @@ test('vote 200 keeps the JSON request, cookie lifetime, count, and duplicate gua
     runtime.vote.vote(button);
     assert.equal(runtime.fetchCalls.length, 1);
     assert.deepEqual(runtime.alerts, ['您已经投过票了~']);
+});
+
+test('concurrent votes re-read the shared cookie without clobbering earlier IDs and guard NaN counts', async () => {
+    const resolvers = [];
+    const first = createVoteButton({ id: '10', table: 'comment', type: 'up', comment: true });
+    const second = createVoteButton({ id: '11', table: 'comment', type: 'up', comment: true });
+    second.value.textContent = 'not-a-number';
+    const runtime = loadVote({
+        fetchImpl: () => new Promise((resolve) => {
+            resolvers.push(resolve);
+        })
+    });
+
+    const firstVote = runtime.vote.vote(first.button);
+    const secondVote = runtime.vote.vote(second.button);
+    assert.equal(runtime.fetchCalls.length, 2);
+
+    resolvers[0]({ ok: true, json: () => Promise.resolve({ code: 200 }) });
+    await firstVote;
+    resolvers[1]({ ok: true, json: () => Promise.resolve({ code: 200 }) });
+    await secondVote;
+
+    assert.equal(runtime.cookies.get('void_vote_comment_up'), ',10,11,');
+    assert.equal(first.value.textContent, '8');
+    assert.equal(second.value.textContent, 'not-a-number');
 });
 
 test('vote 302 and 403 preserve their cookie and message contracts', async () => {
@@ -533,35 +575,91 @@ test('comment votes reject an opposite local vote and reload and fold use native
     assert.equal(trigger.textContent, '还是叠上吧');
 });
 
+test('VOID_Vote.reload memoizes cookie lookups per name and supports scoped roots', () => {
+    const first = createVoteButton({ id: '1', table: 'comment', type: 'up', comment: true });
+    const second = createVoteButton({ id: '2', table: 'comment', type: 'up', comment: true });
+    const third = createVoteButton({ id: '3', table: 'comment', type: 'down', comment: true });
+    const fourth = createVoteButton({ id: '4', table: 'comment', type: 'down', comment: true });
+    const outside = createVoteButton({ id: '5', table: 'content', type: 'up' });
+    const runtime = loadVote({
+        buttons: [outside.button],
+        cookies: {
+            void_vote_comment_up: ',1,',
+            void_vote_comment_down: ',4,',
+            void_vote_content_up: ',5,'
+        }
+    });
+    const scopedRoot = {
+        querySelectorAll(selector) {
+            return selector === '.vote-button'
+                ? [first.button, second.button, third.button, fourth.button]
+                : [];
+        }
+    };
+
+    runtime.vote.reload(scopedRoot);
+
+    assert.deepEqual(runtime.cookieReads, ['void_vote_comment_up', 'void_vote_comment_down']);
+    assert.equal(first.button.classList.contains('done'), true);
+    assert.equal(second.button.classList.contains('done'), false);
+    assert.equal(third.button.classList.contains('done'), false);
+    assert.equal(fourth.button.classList.contains('done'), true);
+    assert.equal(outside.button.classList.contains('done'), false);
+});
+
 test('native ready initializes once while runtime and clipboard follow replaced DOM', async () => {
     const runtime = createBottomEnvironment();
 
     assert.equal(runtime.readyListeners.length, 1);
     assert.equal(runtime.readyListeners[0].name, 'DOMContentLoaded');
     assert.equal(runtime.readyListeners[0].options.once, true);
-    assert.equal(runtime.intervals.length, 1);
-    assert.equal(runtime.intervals[0].delay, 1000);
+    assert.equal(runtime.intervals.length, 0);
 
     runtime.readyListeners[0].listener();
     assert.deepEqual(runtime.calls, ['bindPjax', 'init']);
     assert.equal(runtime.pre.children.filter((item) => item.classList.contains('clipboard')).length, 1);
     assert.equal((runtime.body.listeners.get('click') || []).length, 1);
+    assert.equal(runtime.intervals.length, 1);
+    assert.equal(runtime.intervals[0].delay, 1000);
+    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒 ');
 
     runtime.context.loadClipboard();
     runtime.context.bindClipboard();
     assert.equal(runtime.pre.children.filter((item) => item.classList.contains('clipboard')).length, 1);
     assert.equal((runtime.body.listeners.get('click') || []).length, 1);
 
+    runtime.document.hidden = true;
+    runtime.setCurrentTime('2020-01-03T01:02:10Z');
     runtime.intervals[0].callback();
-    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒 ');
+    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒 ', 'hidden tab must skip uptime tick');
+
+    runtime.document.hidden = false;
+    runtime.intervals[0].callback();
+    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 10 秒 ');
+    assert.equal(runtime.dateParseCalls(), 1, 'buildTime must be parsed once');
 
     const button = runtime.pre.children[0];
     const icon = button.children[0];
+    assert.equal(button.tagName, 'BUTTON');
+    assert.equal(button.type, 'button');
+    assert.equal(button.getAttribute('aria-label'), '复制代码');
+    assert.equal(button.getAttribute('title'), '复制代码');
     runtime.body.listeners.get('click')[0]({ target: icon });
     await Promise.resolve();
     await Promise.resolve();
     assert.deepEqual(runtime.clipboardWrites, ['const answer = 42;']);
     assert.deepEqual(runtime.alerts, ['复制成功']);
+});
+
+test('bootstrap skips uptime interval when #uptime is missing or buildTime is invalid', () => {
+    const noElement = createBottomEnvironment({ withoutUptime: true });
+    noElement.readyListeners[0].listener();
+    assert.equal(noElement.intervals.length, 0);
+
+    const invalidTime = createBottomEnvironment({ buildTime: 'not-a-date' });
+    invalidTime.readyListeners[0].listener();
+    assert.equal(invalidTime.intervals.length, 0);
+    assert.equal(invalidTime.uptime.textContent, '');
 });
 
 test('clipboard fallback copies through a temporary textarea and cleans it up', async () => {

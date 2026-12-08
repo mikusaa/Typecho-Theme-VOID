@@ -15,11 +15,6 @@ VOID_CardCover = {
             && image.__voidCardCoverToken === token;
     },
 
-    reducedMotion: function () {
-        return window.matchMedia
-            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    },
-
     fail: function (image) {
         var token;
 
@@ -47,7 +42,7 @@ VOID_CardCover = {
             return;
         }
 
-        if (VOID_CardCover.reducedMotion() || typeof window.requestAnimationFrame !== 'function') {
+        if (VOID_Util.prefersReducedMotion() || typeof window.requestAnimationFrame !== 'function') {
             finish();
             return;
         }

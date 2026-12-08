@@ -194,6 +194,54 @@ settingsContractAssertSame(1, $invalidJson['headerMode'], '高级 JSON 解析失
 settingsContractAssertSame(array(), $invalidJson['link'], '高级 JSON 解析失败时提供安全数组默认值');
 settingsContractAssertSame('', $invalidJson['head'], '缺少主题自由格式扩展点时使用空字符串');
 
+Helper::$options = new SettingsContractOptions(array(
+    'advance' => json_encode(array(
+        'link' => array(
+            'invalid-entry',
+            array('href' => 'https://example.test/'),
+            array('name' => 123, 'icon' => 'rss', 'href' => '/feed', 'target' => '_self')
+        ),
+        'nav' => array(
+            'invalid-group',
+            array(
+                'name' => '菜单',
+                'items' => array(
+                    'invalid-item',
+                    array('link' => '/about'),
+                    array('link' => '/contact', 'title' => '联系', 'target' => '_self')
+                )
+            ),
+            array('items' => 'not-an-array')
+        )
+    ))
+));
+$normalizedBoundary = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));
+settingsContractAssertSame(
+    array(
+        array('name' => '', 'icon' => '', 'href' => 'https://example.test/', 'target' => '_blank'),
+        array('name' => '123', 'icon' => 'rss', 'href' => '/feed', 'target' => '_self')
+    ),
+    $normalizedBoundary['link'],
+    'Resolver 在外部配置边界过滤非法 link 项并补齐默认键'
+);
+settingsContractAssertSame(
+    array(
+        array(
+            'name' => '菜单',
+            'items' => array(
+                array('link' => '/about', 'title' => '', 'target' => '_blank'),
+                array('link' => '/contact', 'title' => '联系', 'target' => '_self')
+            )
+        ),
+        array(
+            'name' => '',
+            'items' => array()
+        )
+    ),
+    $normalizedBoundary['nav'],
+    'Resolver 在外部配置边界过滤非法 nav 组与子项并补齐默认键'
+);
+
 $samplePath = dirname(__DIR__, 2) . '/advanceSetting.sample.json';
 $sample = json_decode(file_get_contents($samplePath), true);
 settingsContractAssertSame(true, is_array($sample), '高级设置示例是 JSON 对象');
