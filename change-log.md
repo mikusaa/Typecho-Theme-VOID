@@ -2,6 +2,7 @@
 
 **开发中 | Unreleased**
 
+* 优化：[按需加载] 将 `prism.js`、`hyphen.js`、PhotoSwipe（`photoswipe-bundle.js` + `photoswipe.css`）及表情选择器（`emote-picker.js` + `emote-picker.css`）移出全站必载的 `bundle.js` / `bundle.css`，改为带内容哈希的独立资源并在 `VOIDConfig.lazyAssets` 中下发：`bundle.js` 压缩体积从约 271 KB 降至约 55 KB（减少约 80%），`bundle.css` 从约 17 KB 降至约 6 KB（减少约 66%）；仅在页面存在代码块、正文段落、评论表情面板/动图或首次点击图片灯箱时按需拉取，并由 Service Worker 缓存在 `immutable-assets-native-v1`。
 * 优化：[样式/构建] 将 `_var.scss` 中的 `Monoton` 字体与 `@keyframes` 动画移回 `VOID.scss`（消除 `meta.load-css()` 导致的 11 倍重复输出），Autoprefixer 目标浏览器调整为 `defaults` 不再注入 IE/旧版移动浏览器前缀，剥离文章装饰图内联 PNG 的冗余 ICC 元数据并清理移动端评论重复样式，`VOID.css` 生产产物减小约 34%（约 67 KB）；构建任务并发执行静态资源复制，开发监听改为按需开启轮询。
 * 优化：[首屏加载] 调整页头样式表顺序使 `bundle.css` 与 `VOID.css` 先于字体样式加载，本地 Fontsource 字体表改为非阻塞加载并保留 `<noscript>` 回退；将 `bundle-header.js`（Masonry）移至页脚 `bundle.js` 之前并移除首页/归档卡片逐项内联 `MasonryCtrler.watch()` 脚本；`service-worker-registration.js` 增加 `defer` 并延后到 `window.load` 后注册，避免首屏竞争网络带宽；移除视口 `maximum-scale=1` 限制。
 * 修复：[Service Worker] 将带内容哈希或版本号的不可变主题资源拆入独立缓存 `immutable-assets-native-v1`，不再被 `/usr/` 上传附件的 FIFO 淘汰提前逐出；匹配子目录哈希资源（如 `libs/emotes/emote-picker-<hash>.{js,css}`），跳过 `Range` 请求且不再尝试缓存 `206 Partial Content` 响应，同时为 `caches.open` / `cache.match` 异常补充容错回退。更新主题后请重新将 `VOIDCacheRule.js` 复制到 Typecho 站点根目录。

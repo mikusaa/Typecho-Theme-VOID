@@ -21,6 +21,7 @@ class VOID_Settings_FrontendConfig
             'emotesBase' => array('type' => 'string', 'default' => ''),
             'votePath' => array('type' => 'string', 'default' => ''),
             'fontStylesheets' => array('type' => 'object', 'default' => array()),
+            'lazyAssets' => array('type' => 'object', 'default' => array()),
             'version' => array('type' => 'string', 'default' => '')
         );
     }

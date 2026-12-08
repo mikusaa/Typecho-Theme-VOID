@@ -124,8 +124,8 @@ $setting = $GLOBALS['VOIDSetting'];
         <script id="void-service-worker-config" type="application/json"><?php echo Utils::encodeJsonForHtml($serviceWorkerUri); ?></script>
         <script defer src="<?php Utils::indexTheme('/assets/service-worker-registration-2a91592b93.js'); ?>"></script>
         <script src="<?php Utils::indexTheme('/assets/bundle-header-054bac83fe.js'); ?>"></script>
-        <script data-manual src="<?php Utils::indexTheme('/assets/bundle-4ac796cc8e.js'); ?>"></script>
-        <script src="<?php Utils::indexTheme('/assets/VOID-e46964864c.js'); ?>"></script>
+        <script src="<?php Utils::indexTheme('/assets/bundle-4590e7a4b4.js'); ?>"></script>
+        <script src="<?php Utils::indexTheme('/assets/VOID-4386810814.js'); ?>"></script>
         <?php if($setting['pjax']): ?>
         <script>
             if (VOID.pjaxReloadHandler) {

@@ -102,6 +102,24 @@ if (isset($_POST['void_action'])) {
         Utils::indexTheme('/assets/fonts/fontsource/fira-code/5.3.0-r1/400.css');
         $firaCodeStylesheet = ob_get_clean();
     }
+    ob_start();
+    Utils::indexTheme('/assets/libs/prism/prism-202a09d274.js');
+    $prismJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/hyphen/hyphen-dc82233908.js');
+    $hyphenJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/photoswipe/photoswipe-bundle-c7008283af.js');
+    $photoswipeJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/photoswipe/photoswipe-8bdcbb6ace.css');
+    $photoswipeCssUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/emotes/emote-picker-8bb0eaeec2.js');
+    $emotePickerJsUrl = ob_get_clean();
+    ob_start();
+    Utils::indexTheme('/assets/libs/emotes/emote-picker-537ad650eb.css');
+    $emotePickerCssUrl = ob_get_clean();
 
     $voidConfig = VOID_Settings_FrontendConfig::build($setting, array(
         'searchBase' => $searchBase,
@@ -112,6 +130,14 @@ if (isset($_POST['void_action'])) {
         'votePath' => $votePath,
         'fontStylesheets' => array(
             'serif' => $serifFontStylesheet
+        ),
+        'lazyAssets' => array(
+            'prismJs' => $prismJsUrl,
+            'hyphenJs' => $hyphenJsUrl,
+            'photoswipeJs' => $photoswipeJsUrl,
+            'photoswipeCss' => $photoswipeCssUrl,
+            'emotePickerJs' => $emotePickerJsUrl,
+            'emotePickerCss' => $emotePickerCssUrl
         ),
         'version' => (string) $GLOBALS['VOIDVersion']
     ));
@@ -148,7 +174,7 @@ if (isset($_POST['void_action'])) {
     <!--CSS-->
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/files/open-sans-latin-wght-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/void-icon.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
-    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/bundle-cbf82d5f5b.css');?>">
+    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/bundle-3b97cdf947.css');?>">
     <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-3fab35466b.css');?>">
     <link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>"></noscript>
@@ -165,7 +191,7 @@ if (isset($_POST['void_action'])) {
     <script>
     window.VOIDConfig = <?php echo Utils::encodeJsonForHtml($voidConfig, '{}'); ?>;
     </script>
-    <script src="<?php Utils::indexTheme('/assets/header-01b3ec5eb9.js'); ?>"></script>
+    <script src="<?php Utils::indexTheme('/assets/header-a81386142b.js'); ?>"></script>
     
     <?php echo $setting['head']; ?>
     <style>
