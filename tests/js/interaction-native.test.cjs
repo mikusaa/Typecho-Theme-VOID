@@ -22,6 +22,12 @@ class FakeClassList {
         return this.element.className.split(/\s+/).includes(name);
     }
 
+    remove(...names) {
+        const removeSet = new Set(names);
+        const values = this.element.className.split(/\s+/).filter((item) => item && !removeSet.has(item));
+        this.element.className = values.join(' ');
+    }
+
     toggle(name) {
         const values = new Set(this.element.className.split(/\s+/).filter(Boolean));
         if (values.has(name)) {
@@ -248,9 +254,11 @@ function createBottomEnvironment(options = {}) {
     const body = new FakeElement('body');
     const pre = new FakeElement('pre');
     const code = new FakeElement('code', 'const answer = 42;');
-    const uptime = options.withoutUptime ? null : new FakeElement('span');
+    const uptime = options.withoutUptime ? null : new FakeElement('button');
     const readyListeners = [];
     const intervals = [];
+    const timeouts = [];
+    let nextTimeoutId = 1;
     const alerts = [];
     const clipboardWrites = [];
     const document = {
@@ -295,7 +303,7 @@ function createBottomEnvironment(options = {}) {
     }
 
     let dateParseCalls = 0;
-    let currentTime = '2020-01-03T01:02:03Z';
+    let currentTime = 'currentTime' in options ? options.currentTime : '2020-01-03T01:02:03Z';
     class FixedDate extends Date {
         constructor(...args) {
             super(...(args.length ? args : [currentTime]));
@@ -317,11 +325,23 @@ function createBottomEnvironment(options = {}) {
     };
     const calls = [];
     const window = {
+        clearTimeout(id) {
+            const index = timeouts.findIndex((timer) => timer.id === id);
+            if (index >= 0) {
+                timeouts.splice(index, 1);
+            }
+        },
         isSecureContext: options.isSecureContext !== false,
         navigator,
         setInterval(callback, delay) {
             intervals.push({ callback, delay });
             return intervals.length;
+        },
+        setTimeout(callback, delay) {
+            const id = nextTimeoutId;
+            nextTimeoutId += 1;
+            timeouts.push({ id, callback, delay });
+            return id;
         }
     };
     window.window = window;
@@ -359,6 +379,7 @@ function createBottomEnvironment(options = {}) {
         setCurrentTime(value) {
             currentTime = value;
         },
+        timeouts,
         uptime
     };
 }
@@ -621,7 +642,8 @@ test('native ready initializes once while runtime and clipboard follow replaced 
     assert.equal((runtime.body.listeners.get('click') || []).length, 1);
     assert.equal(runtime.intervals.length, 1);
     assert.equal(runtime.intervals[0].delay, 1000);
-    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒 ');
+    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒');
+    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：天数）');
 
     runtime.context.loadClipboard();
     runtime.context.bindClipboard();
@@ -631,11 +653,11 @@ test('native ready initializes once while runtime and clipboard follow replaced 
     runtime.document.hidden = true;
     runtime.setCurrentTime('2020-01-03T01:02:10Z');
     runtime.intervals[0].callback();
-    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒 ', 'hidden tab must skip uptime tick');
+    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒', 'hidden tab must skip uptime tick');
 
     runtime.document.hidden = false;
     runtime.intervals[0].callback();
-    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 10 秒 ');
+    assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 10 秒');
     assert.equal(runtime.dateParseCalls(), 1, 'buildTime must be parsed once');
 
     const button = runtime.pre.children[0];
@@ -660,6 +682,87 @@ test('bootstrap skips uptime interval when #uptime is missing or buildTime is in
     invalidTime.readyListeners[0].listener();
     assert.equal(invalidTime.intervals.length, 0);
     assert.equal(invalidTime.uptime.textContent, '');
+});
+
+test('uptime cycles across four views, honors real calendar years, milestones, and rapid-click easter egg', () => {
+    const runtime = createBottomEnvironment({
+        buildTime: '2020-02-29T12:00:00Z',
+        currentTime: '2025-03-10T16:05:06Z'
+    });
+    runtime.readyListeners[0].listener();
+    const clickHandler = runtime.uptime.listeners.get('click')[0];
+
+    assert.equal(runtime.uptime.textContent, '1836 天 4 小时 5 分 6 秒');
+
+    clickHandler();
+    assert.equal(runtime.uptime.textContent, '5 年 10 天 4 小时 5 分 6 秒');
+    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：周年）');
+
+    clickHandler();
+    assert.match(runtime.uptime.textContent, /^始于 2020-02-29 · 已走过 158,645,106 秒$/);
+    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：建站日与总秒数）');
+
+    clickHandler();
+    assert.match(runtime.uptime.textContent, /^地球已公转 \d+\.\d{7} 圈 · 光走了 \d+\.\d{7} 光年$/);
+    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：宇宙尺度）');
+
+    clickHandler();
+    assert.equal(runtime.uptime.textContent, '1836 天 4 小时 5 分 6 秒');
+
+    // Rapid clicks (6 within 2.5s window) trigger temporary easter line without losing current view.
+    runtime.setCurrentTime('2025-03-10T16:05:10Z');
+    for (let i = 0; i < 6; i += 1) {
+        clickHandler();
+    }
+    assert.equal(runtime.uptime.classList.contains('is-easter'), true);
+    assert.equal(runtime.uptime.textContent, '时间不会因为点得快就倒流哦');
+    assert.equal(runtime.timeouts.length, 1);
+
+    // Per-second tick must not overwrite active easter line.
+    runtime.setCurrentTime('2025-03-10T16:05:11Z');
+    runtime.intervals[0].callback();
+    assert.equal(runtime.uptime.textContent, '时间不会因为点得快就倒流哦');
+
+    // Timeout restores live runtime on the active view.
+    runtime.setCurrentTime('2025-03-10T16:05:13Z');
+    runtime.timeouts.shift().callback();
+    assert.equal(runtime.uptime.classList.contains('is-easter'), false);
+    assert.equal(runtime.uptime.textContent, '5 年 10 天 4 小时 5 分 13 秒');
+
+    // Subsequent rapid-click bursts rotate through the remaining easter lines.
+    runtime.setCurrentTime('2025-03-10T16:05:20Z');
+    for (let i = 0; i < 6; i += 1) {
+        clickHandler();
+    }
+    assert.equal(runtime.uptime.textContent, '手下留情，这只是行无辜的计时器');
+    runtime.timeouts.shift().callback();
+
+    runtime.setCurrentTime('2025-03-10T16:05:30Z');
+    for (let i = 0; i < 6; i += 1) {
+        clickHandler();
+    }
+    assert.equal(runtime.uptime.textContent, '慢点慢点，光速都快追不上你这手速啦');
+    runtime.timeouts.shift().callback();
+});
+
+test('uptime shows anniversary and milestone suffixes only on matching dates and handles sub-year sites', () => {
+    const subYear = createBottomEnvironment({
+        buildTime: '2025-01-01T12:00:00Z',
+        currentTime: '2025-04-11T12:00:00Z'
+    });
+    subYear.readyListeners[0].listener();
+    assert.equal(subYear.uptime.textContent, '100 天 0 小时 0 分 0 秒 · 第 100 天');
+    subYear.uptime.listeners.get('click')[0]();
+    assert.equal(subYear.uptime.textContent, '不足 1 年 · 100 天 0 小时 0 分 0 秒 · 第 100 天');
+
+    const anniversary = createBottomEnvironment({
+        buildTime: '2021-11-24T12:00:00Z',
+        currentTime: '2026-11-24T18:00:00Z'
+    });
+    anniversary.readyListeners[0].listener();
+    assert.equal(anniversary.uptime.textContent, '1826 天 6 小时 0 分 0 秒 · 建站 5 周年快乐');
+    anniversary.uptime.listeners.get('click')[0]();
+    assert.equal(anniversary.uptime.textContent, '5 年 0 天 6 小时 0 分 0 秒 · 建站 5 周年快乐');
 });
 
 test('clipboard fallback copies through a temporary textarea and cleans it up', async () => {

@@ -6,15 +6,214 @@ function VOID_onReady(callback) {
     }
 }
 
-function updateVoidRuntime(uptime, buildTimestamp) {
-    var seconds = Math.floor((new Date().getTime() - buildTimestamp) / 1000);
-    var days = Math.floor(seconds / 86400);
-    seconds %= 86400;
-    var hours = Math.floor(seconds / 3600);
-    seconds %= 3600;
-    var minutes = Math.floor(seconds / 60);
-    seconds %= 60;
-    uptime.textContent = days + ' 天 ' + hours + ' 小时 ' + minutes + ' 分 ' + seconds + ' 秒 ';
+var VOID_UPTIME_MODES = [
+    { key: 'days', label: '天数' },
+    { key: 'years', label: '周年' },
+    { key: 'seconds', label: '建站日与总秒数' },
+    { key: 'cosmic', label: '宇宙尺度' }
+];
+var VOID_UPTIME_EASTER_LINES = [
+    '时间不会因为点得快就倒流哦',
+    '手下留情，这只是行无辜的计时器',
+    '慢点慢点，光速都快追不上你这手速啦'
+];
+var VOID_TROPICAL_YEAR_SECONDS = 31556952;
+var VOID_JULIAN_YEAR_SECONDS = 31557600;
+var VOID_UPTIME_RAPID_WINDOW_MS = 2500;
+var VOID_UPTIME_RAPID_THRESHOLD = 6;
+var VOID_UPTIME_EASTER_DURATION_MS = 2600;
+
+function padVoidTwoDigits(value) {
+    return value < 10 ? '0' + value : String(value);
+}
+
+function formatVoidInteger(value) {
+    return String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+function getVoidAnniversaryDate(startDate, targetYear) {
+    var month = startDate.getMonth();
+    var lastDayOfMonth = new Date(targetYear, month + 1, 0).getDate();
+    var day = Math.min(startDate.getDate(), lastDayOfMonth);
+    return new Date(
+        targetYear,
+        month,
+        day,
+        startDate.getHours(),
+        startDate.getMinutes(),
+        startDate.getSeconds(),
+        startDate.getMilliseconds()
+    );
+}
+
+function getVoidCalendarUptime(startDate, nowDate) {
+    var startMs = startDate.getTime();
+    var nowMs = nowDate.getTime();
+    if (nowMs <= startMs) {
+        return {
+            years: 0,
+            days: 0,
+            hours: 0,
+            minutes: 0,
+            seconds: 0,
+            anniversaryDate: startDate
+        };
+    }
+
+    var years = nowDate.getFullYear() - startDate.getFullYear();
+    var anniversaryDate = getVoidAnniversaryDate(startDate, startDate.getFullYear() + years);
+    if (nowMs < anniversaryDate.getTime()) {
+        years -= 1;
+        anniversaryDate = getVoidAnniversaryDate(startDate, startDate.getFullYear() + years);
+    }
+
+    var remainingSeconds = Math.floor(Math.max(0, nowMs - anniversaryDate.getTime()) / 1000);
+    var days = Math.floor(remainingSeconds / 86400);
+    remainingSeconds %= 86400;
+    var hours = Math.floor(remainingSeconds / 3600);
+    remainingSeconds %= 3600;
+    var minutes = Math.floor(remainingSeconds / 60);
+    var seconds = remainingSeconds % 60;
+
+    return {
+        years: years,
+        days: days,
+        hours: hours,
+        minutes: minutes,
+        seconds: seconds,
+        anniversaryDate: anniversaryDate
+    };
+}
+
+function getVoidUptimeMilestone(totalDays, calendar) {
+    if (calendar.years >= 1 && calendar.days === 0) {
+        return ' · 建站 ' + calendar.years + ' 周年快乐';
+    }
+    if (
+        totalDays === 100
+        || totalDays === 365
+        || totalDays === 500
+        || (totalDays >= 1000 && totalDays % 500 === 0)
+    ) {
+        return ' · 第 ' + totalDays + ' 天';
+    }
+    return '';
+}
+
+function formatVoidRuntime(buildTimestamp, modeIndex, nowDate) {
+    var currentDate = nowDate || new Date();
+    var totalSeconds = Math.max(0, Math.floor((currentDate.getTime() - buildTimestamp) / 1000));
+    var totalDays = Math.floor(totalSeconds / 86400);
+    var dayRemainder = totalSeconds % 86400;
+    var hours = Math.floor(dayRemainder / 3600);
+    var hourRemainder = dayRemainder % 3600;
+    var minutes = Math.floor(hourRemainder / 60);
+    var seconds = hourRemainder % 60;
+    var startDate = new Date(buildTimestamp);
+    var calendar = getVoidCalendarUptime(startDate, currentDate);
+    var milestone = getVoidUptimeMilestone(totalDays, calendar);
+    var mode = VOID_UPTIME_MODES[modeIndex % VOID_UPTIME_MODES.length].key;
+
+    if (mode === 'years') {
+        var yearText = calendar.years > 0
+            ? calendar.years + ' 年 ' + calendar.days + ' 天 '
+                + calendar.hours + ' 小时 ' + calendar.minutes + ' 分 ' + calendar.seconds + ' 秒'
+            : '不足 1 年 · ' + calendar.days + ' 天 '
+                + calendar.hours + ' 小时 ' + calendar.minutes + ' 分 ' + calendar.seconds + ' 秒';
+        return yearText + milestone;
+    }
+
+    if (mode === 'seconds') {
+        var startLabel = startDate.getFullYear()
+            + '-' + padVoidTwoDigits(startDate.getMonth() + 1)
+            + '-' + padVoidTwoDigits(startDate.getDate());
+        return '始于 ' + startLabel + ' · 已走过 ' + formatVoidInteger(totalSeconds) + ' 秒';
+    }
+
+    if (mode === 'cosmic') {
+        var orbits = (totalSeconds / VOID_TROPICAL_YEAR_SECONDS).toFixed(7);
+        var lightYears = (totalSeconds / VOID_JULIAN_YEAR_SECONDS).toFixed(7);
+        return '地球已公转 ' + orbits + ' 圈 · 光走了 ' + lightYears + ' 光年';
+    }
+
+    return totalDays + ' 天 ' + hours + ' 小时 ' + minutes + ' 分 ' + seconds + ' 秒' + milestone;
+}
+
+function updateVoidRuntime(uptime, buildTimestamp, modeIndex) {
+    var activeModeIndex = typeof modeIndex === 'number' ? modeIndex : 0;
+    uptime.textContent = formatVoidRuntime(buildTimestamp, activeModeIndex, new Date());
+}
+
+function initVoidRuntime(uptime, buildTimestamp) {
+    var modeIndex = 0;
+    var rapidClickTimes = [];
+    var easterIndex = 0;
+    var easterActive = false;
+    var easterTimerId = null;
+
+    function syncHint() {
+        var mode = VOID_UPTIME_MODES[modeIndex];
+        var hint = '点击切换时间视角（当前：' + mode.label + '）';
+        uptime.setAttribute('title', hint);
+    }
+
+    function renderCurrent() {
+        if (easterActive) {
+            return;
+        }
+        updateVoidRuntime(uptime, buildTimestamp, modeIndex);
+    }
+
+    function clearEasterState() {
+        easterActive = false;
+        if (easterTimerId !== null) {
+            window.clearTimeout(easterTimerId);
+            easterTimerId = null;
+        }
+        if (uptime.classList && typeof uptime.classList.remove === 'function') {
+            uptime.classList.remove('is-easter');
+        }
+    }
+
+    syncHint();
+    renderCurrent();
+
+    uptime.addEventListener('click', function () {
+        var nowMs = new Date().getTime();
+        rapidClickTimes = rapidClickTimes.filter(function (timestamp) {
+            return nowMs - timestamp <= VOID_UPTIME_RAPID_WINDOW_MS;
+        });
+        rapidClickTimes.push(nowMs);
+
+        if (rapidClickTimes.length >= VOID_UPTIME_RAPID_THRESHOLD) {
+            rapidClickTimes = [];
+            clearEasterState();
+            easterActive = true;
+            if (uptime.classList && typeof uptime.classList.add === 'function') {
+                uptime.classList.add('is-easter');
+            }
+            uptime.textContent = VOID_UPTIME_EASTER_LINES[easterIndex % VOID_UPTIME_EASTER_LINES.length];
+            easterIndex += 1;
+            easterTimerId = window.setTimeout(function () {
+                clearEasterState();
+                renderCurrent();
+            }, VOID_UPTIME_EASTER_DURATION_MS);
+            return;
+        }
+
+        if (easterActive) {
+            clearEasterState();
+        }
+        modeIndex = (modeIndex + 1) % VOID_UPTIME_MODES.length;
+        syncHint();
+        renderCurrent();
+    });
+
+    window.setInterval(function () {
+        if (!document.hidden && !easterActive) {
+            renderCurrent();
+        }
+    }, 1000);
 }
 
 // 复制到剪贴板（带 fallback）
@@ -116,12 +315,7 @@ function bindClipboard() {
         var buildTimestamp = uptime && VOIDConfig && VOIDConfig.buildTime
             ? Date.parse(VOIDConfig.buildTime) : NaN;
         if (uptime && !isNaN(buildTimestamp)) {
-            updateVoidRuntime(uptime, buildTimestamp);
-            window.setInterval(function () {
-                if (!document.hidden) {
-                    updateVoidRuntime(uptime, buildTimestamp);
-                }
-            }, 1000);
+            initVoidRuntime(uptime, buildTimestamp);
         }
     });
 })();

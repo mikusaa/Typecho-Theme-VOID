@@ -138,6 +138,7 @@ class VOID_Settings_Schema
             // Free-form advanced settings. Unknown keys remain pass-through.
             'nav' => self::entry('advanced', array(), 'array', 'nav'),
             'name' => self::entry('advanced', '', 'string', 'string'),
+            'buildTime' => self::entry('advanced', '', 'string', 'buildTime'),
             'brandFont' => self::entry(
                 'advanced', array('src' => '', 'style' => 'normal', 'weight' => 'normal'), 'object', 'brandFont'
             ),

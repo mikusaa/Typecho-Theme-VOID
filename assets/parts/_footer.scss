@@ -31,6 +31,36 @@ footer{
                     margin-top: 1rem;
                 }
             }
+            .uptime-toggle {
+                appearance: none;
+                background: transparent;
+                border: 0;
+                padding: 0;
+                margin: 0;
+                font: inherit;
+                line-height: inherit;
+                letter-spacing: inherit;
+                color: inherit;
+                text-align: left;
+                cursor: pointer;
+                display: inline;
+                border-bottom: 1px dotted transparent;
+                transition: border-color 0.2s ease, opacity 0.2s ease;
+                &:hover {
+                    border-bottom-color: rgba(255, 255, 255, 0.45);
+                }
+                &:focus-visible {
+                    outline: 1px dotted rgba(255, 255, 255, 0.75);
+                    outline-offset: 2px;
+                    border-radius: 2px;
+                }
+                &.is-easter {
+                    opacity: 0.92;
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    transition: none;
+                }
+            }
         }
         @media screen and (max-width:767px) {
             flex-direction: column;

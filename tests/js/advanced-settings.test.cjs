@@ -23,6 +23,7 @@ test('advanced setting sample is valid JSON without retired keys', () => {
     ]) {
         assert.equal(Object.prototype.hasOwnProperty.call(sample, retired), false);
     }
+    assert.equal(sample.buildTime, '');
     assert.equal(sample.twitterId, '');
     assert.equal(sample.weiboId, '');
 });

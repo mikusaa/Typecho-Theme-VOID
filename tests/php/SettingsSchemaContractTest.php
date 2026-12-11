@@ -78,7 +78,7 @@ $expectedThemeKeys = array(
     'pjaxreload', 'serviceworker', 'advance'
 );
 $expectedAdvancedKeys = array(
-    'nav', 'name', 'brandFont', 'desktopBannerHeight', 'mobileBannerHeight', 'twitterId',
+    'nav', 'name', 'buildTime', 'brandFont', 'desktopBannerHeight', 'mobileBannerHeight', 'twitterId',
     'weiboId', 'headerMode', 'headerModeMobile', 'defaultFontSize', 'useFiraCodeFont',
     'largePhotoSet', 'macStyleCodeBlock', 'lineNumbers', 'parseFigcaption', 'link',
     'commentFoldThreshold', 'commentNotification'
@@ -151,6 +151,7 @@ $advancedInput = array(
     'head' => '<script>advanced override</script>',
     'headerMode' => '2',
     'headerModeMobile' => '0',
+    'buildTime' => '2017-12-28',
     'defaultFontSize' => '5',
     'useFiraCodeFont' => 'true',
     'commentFoldThreshold' => array('7', '2.5'),
@@ -174,6 +175,29 @@ settingsContractAssertSame('<script>theme extension</script>', $desktop['head'],
 settingsContractAssertSame(2, $desktop['headerMode'], '已知高级枚举归一为整数');
 settingsContractAssertSame(0, $desktop['headerModeMobile'], '桌面运行时继续保留移动端覆盖键');
 settingsContractAssertSame(5, $desktop['defaultFontSize'], '已知字号枚举归一为整数');
+settingsContractAssertSame('2017-12-28T00:00', $desktop['buildTime'], '日期型 buildTime 归一为本地零点 ISO 字符串');
+settingsContractAssertSame(
+    '2017-12-28T08:30',
+    VOID_Settings_Resolver::normalizeBuildTime(' 2017-12-28 08:30 '),
+    '空格分隔的日期时间 buildTime 归一为 T 分隔'
+);
+settingsContractAssertSame(
+    '2017-12-28T08:30:45+08:00',
+    VOID_Settings_Resolver::normalizeBuildTime('2017-12-28T08:30:45+08:00'),
+    '带秒与时区偏移的 buildTime 原样保留'
+);
+settingsContractAssertSame(
+    '2017-12-28T08:30:00Z',
+    VOID_Settings_Resolver::normalizeBuildTime('2017-12-28t08:30z'),
+    '带 Z 时区但省略秒数的 buildTime 补全秒并转为大写'
+);
+foreach (array('', '   ', 'not-a-date', '2021-02-29', '2021-13-01', '2021-12-28 25:00', '1969-12-31', 1609459200, array()) as $invalidBuildTime) {
+    settingsContractAssertSame(
+        '',
+        VOID_Settings_Resolver::normalizeBuildTime($invalidBuildTime),
+        '非法 buildTime ' . var_export($invalidBuildTime, true) . ' 归一为空以回退自动查询'
+    );
+}
 settingsContractAssertSame(true, $desktop['useFiraCodeFont'], '已知布尔高级设置归一为布尔值');
 settingsContractAssertSame(array(7, 2.5), $desktop['commentFoldThreshold'], '评论折叠二元组归一为数值');
 settingsContractAssertSame(array('kept' => true), $desktop['unknownCustomSetting'], '未知高级设置继续原样透传');

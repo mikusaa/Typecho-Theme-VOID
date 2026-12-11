@@ -1,5 +1,6 @@
 {
     "name": "Example Blog",
+    "buildTime": "",
     "brandFont": {
         "src": "",
         "style": "normal",

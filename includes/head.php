@@ -75,9 +75,12 @@ if (isset($_POST['void_action'])) {
     ob_start();
     Utils::index('/');
     $homeUrl = ob_get_clean();
-    ob_start();
-    Utils::getBuildTime();
-    $buildTime = ob_get_clean();
+    $buildTime = VOID_Settings_Resolver::normalizeBuildTime($setting['buildTime'] ?? '');
+    if ($buildTime === '') {
+        ob_start();
+        Utils::getBuildTime('');
+        $buildTime = ob_get_clean();
+    }
     ob_start();
     Utils::indexTheme('/assets/libs/emotes/');
     $emotesBase = ob_get_clean();

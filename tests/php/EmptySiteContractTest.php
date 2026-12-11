@@ -6,23 +6,32 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
 
 class EmptySiteQuery
 {
+    public $table = null;
+    public $wheres = array();
+    public $orders = array();
+    public $limit = null;
+
     public function from($table)
     {
+        $this->table = $table;
         return $this;
     }
 
     public function where($condition, $value = null)
     {
+        $this->wheres[] = func_num_args() > 1 ? array($condition, $value) : array($condition);
         return $this;
     }
 
     public function order($field, $direction)
     {
+        $this->orders[] = array($field, $direction);
         return $this;
     }
 
     public function limit($limit)
     {
+        $this->limit = $limit;
         return $this;
     }
 }
@@ -33,6 +42,8 @@ class Typecho_Db
 
     public static $row = null;
     public static $lastSelectFields = array();
+    public static $lastQuery = null;
+    public static $fetchRowCalls = 0;
     private static $instance;
 
     public static function get()
@@ -51,6 +62,8 @@ class Typecho_Db
 
     public function fetchRow($query)
     {
+        self::$fetchRowCalls += 1;
+        self::$lastQuery = $query;
         return self::$row;
     }
 }
@@ -237,7 +250,15 @@ function emptySiteCaptureBuildTime()
     return ob_get_clean();
 }
 
-foreach (array(null, false, array()) as $emptyRow) {
+foreach (array(
+    null,
+    false,
+    array(),
+    array('created' => 0),
+    array('created' => '0'),
+    array('created' => ''),
+    array('created' => -1)
+) as $emptyRow) {
     Typecho_Db::$row = $emptyRow;
     $before = date('Y-m-d\TH:i');
     $actual = emptySiteCaptureBuildTime();
@@ -245,20 +266,65 @@ foreach (array(null, false, array()) as $emptyRow) {
     emptySiteAssertSame(
         true,
         $actual === $before || $actual === $after,
-        '空内容查询 ' . var_export($emptyRow, true) . ' 在 PHP 8 下回退当前时间'
+        '空内容或无效时间戳查询 ' . var_export($emptyRow, true) . ' 回退当前时间而非 Unix 纪元'
     );
 }
 
-Typecho_Db::$row = array('created' => 1609459200);
+Typecho_Db::$row = array('created' => '1609459200');
 emptySiteAssertSame(
     date('Y-m-d\TH:i', 1609459200),
     emptySiteCaptureBuildTime(),
-    '有内容时继续输出最早公开内容时间'
+    '有已发布文章时输出最早公开文章时间'
 );
 emptySiteAssertSame(
     array('table.contents.created'),
     Typecho_Db::$lastSelectFields,
     'getBuildTime 只查询 created 列'
+);
+emptySiteAssertSame(
+    array(
+        array('table.contents.type IN ?', array('post', 'page')),
+        array('table.contents.status = ?', 'publish'),
+        array('table.contents.password IS NULL'),
+        array('table.contents.created > ?', 0)
+    ),
+    Typecho_Db::$lastQuery->wheres,
+    'getBuildTime 仅查询非草稿的公开文章与独立页面且排除 created <= 0'
+);
+emptySiteAssertSame(
+    array(array('table.contents.created', Typecho_Db::SORT_ASC)),
+    Typecho_Db::$lastQuery->orders,
+    'getBuildTime 按 created 升序取最早文章'
+);
+emptySiteAssertSame(
+    1,
+    Typecho_Db::$lastQuery->limit,
+    'getBuildTime 只取 1 条记录'
+);
+
+$beforeOverrideQueries = Typecho_Db::$fetchRowCalls;
+$GLOBALS['VOIDSetting'] = array('buildTime' => '2017-12-28');
+emptySiteAssertSame(
+    '2017-12-28T00:00',
+    emptySiteCaptureBuildTime(),
+    '超高级设置配置有效 buildTime 时直接输出覆盖值'
+);
+emptySiteAssertSame(
+    $beforeOverrideQueries,
+    Typecho_Db::$fetchRowCalls,
+    '命中 buildTime 覆盖时不额外查询数据库'
+);
+
+$GLOBALS['VOIDSetting'] = array('buildTime' => 'invalid-date');
+emptySiteAssertSame(
+    date('Y-m-d\TH:i', 1609459200),
+    emptySiteCaptureBuildTime(),
+    '超高级设置 buildTime 无效时回退数据库查询'
+);
+emptySiteAssertSame(
+    $beforeOverrideQueries + 1,
+    Typecho_Db::$fetchRowCalls,
+    'buildTime 无效时重新执行数据库查询'
 );
 
 $_POST = array();
@@ -266,6 +332,7 @@ $_COOKIE = array();
 $GLOBALS['VOIDVersion'] = 'test';
 $GLOBALS['VOIDSetting'] = array(
     'brandFont' => array(),
+    'buildTime' => '',
     'colorScheme' => 3,
     'desktopBannerHeight' => '',
     'enableMath' => false,

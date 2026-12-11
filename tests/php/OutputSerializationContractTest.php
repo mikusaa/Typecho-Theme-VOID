@@ -444,6 +444,7 @@ $_POST = array();
 $GLOBALS['VOIDVersion'] = '版本 ' . $attackPayload;
 $GLOBALS['VOIDSetting'] = array(
     'brandFont' => array(),
+    'buildTime' => '',
     'colorScheme' => 3,
     'desktopBannerHeight' => '',
     'enableMath' => false,
@@ -633,6 +634,16 @@ outputSerializationAssertNotContains('name="twitter:site"', $noTwitterHead, '未
 outputSerializationAssertNotContains('name="twitter:creator"', $noTwitterHead, '未设置 twitterId 时不输出 twitter:creator');
 outputSerializationAssertContains('name="twitter:card"', $noTwitterHead, '未设置 twitterId 时仍输出 twitter:card');
 $GLOBALS['VOIDSetting']['twitterId'] = $attackPayload;
+
+$GLOBALS['VOIDSetting']['buildTime'] = '2017-12-28';
+$overrideBuildTimeHead = $headWidget->render(dirname(__DIR__, 2) . '/includes/head.php');
+$overrideBuildTimeConfig = outputSerializationVoidConfig($overrideBuildTimeHead);
+outputSerializationAssertSame(
+    '2017-12-28T00:00',
+    is_array($overrideBuildTimeConfig) ? $overrideBuildTimeConfig['buildTime'] : null,
+    '超高级设置配置 buildTime 时 VOIDConfig 直接使用覆盖建站时间'
+);
+$GLOBALS['VOIDSetting']['buildTime'] = '';
 Helper::$options = $subdirectoryOptions;
 
 $GLOBALS['VOIDSetting']['desktopBannerHeight'] = 0;

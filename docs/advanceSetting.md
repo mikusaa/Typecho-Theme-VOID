@@ -10,6 +10,7 @@ JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验
 | 设置 | 类型与默认值 | 说明 |
 | --- | --- | --- |
 | `name` | `string`，`""` | 左上角站点名；留空时使用 Typecho 站点标题。 |
+| `buildTime` | `string`，`""` | 手动指定建站时间，用于页脚运行时间计算；支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:MM` 或 ISO 8601 格式（如 `2017-12-28`、`2017-12-28T08:30`、`2017-12-28T08:30:00+08:00`）。留空或格式无效时自动取最早一篇公开文章或独立页面的发布时间。 |
 | `brandFont` | `object`，`{"src":"","style":"normal","weight":"normal"}` | 自定义站点名字体，包含 `src`、`style`、`weight`。`src` 留空时不加载；远程字体服务器需要允许跨域访问。`style` 可为 `normal`、`italic` 或 `oblique`，`weight` 可为 `normal`、`bold`、`bolder`、`lighter` 或三位数字字重。 |
 | `desktopBannerHeight` | `number|string`，`""` | 桌面端头图最小高度，单位为视口高度百分比 `vh`。 |
 | `mobileBannerHeight` | `number|string`，`""` | 移动端头图最小高度，单位为 `vh`。 |
