@@ -118,6 +118,7 @@ class VOID_Settings_Resolver
             'link' => self::normalizeLinks($value),
             'nav' => self::normalizeNav($value),
             'commentFoldThreshold' => self::normalizeCommentFoldThreshold($value, $fallback),
+            'buildTime' => self::normalizeBuildTime($value),
             'nullableString' => null === $value ? null : self::normalizeString($value, null),
             'discard' => null,
             default => self::normalizeString($value, $fallback)
@@ -179,6 +180,58 @@ class VOID_Settings_Resolver
             return (string) $value;
         }
         return is_string($fallback) ? $fallback : '';
+    }
+
+    public static function normalizeBuildTime($value)
+    {
+        if (!is_string($value)) {
+            return '';
+        }
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2}))?([Zz]|[+-]\d{2}:\d{2})?)?$/D', $trimmed, $matches)) {
+            return '';
+        }
+
+        $year = (int) $matches[1];
+        $month = (int) $matches[2];
+        $day = (int) $matches[3];
+        if ($year < 1970 || !checkdate($month, $day, $year)) {
+            return '';
+        }
+
+        $datePart = $matches[1] . '-' . $matches[2] . '-' . $matches[3];
+        if (!isset($matches[4]) || $matches[4] === '') {
+            return $datePart . 'T00:00';
+        }
+
+        $hour = (int) $matches[4];
+        $minute = (int) $matches[5];
+        $hasSecond = isset($matches[6]) && $matches[6] !== '';
+        $second = $hasSecond ? (int) $matches[6] : 0;
+        if ($hour > 23 || $minute > 59 || $second > 59) {
+            return '';
+        }
+
+        $timezone = isset($matches[7]) ? strtoupper($matches[7]) : '';
+        if ($timezone !== '' && $timezone !== 'Z') {
+            $offsetHour = (int) substr($timezone, 1, 2);
+            $offsetMinute = (int) substr($timezone, 4, 2);
+            if ($offsetHour > 23 || $offsetMinute > 59) {
+                return '';
+            }
+        }
+
+        $timePart = $matches[4] . ':' . $matches[5];
+        if ($hasSecond) {
+            $timePart .= ':' . $matches[6];
+        } elseif ($timezone !== '') {
+            $timePart .= ':00';
+        }
+
+        return $datePart . 'T' . $timePart . $timezone;
     }
 
     private static function normalizeHeight($value, $fallback)

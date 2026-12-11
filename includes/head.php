@@ -75,9 +75,12 @@ if (isset($_POST['void_action'])) {
     ob_start();
     Utils::index('/');
     $homeUrl = ob_get_clean();
-    ob_start();
-    Utils::getBuildTime();
-    $buildTime = ob_get_clean();
+    $buildTime = VOID_Settings_Resolver::normalizeBuildTime($setting['buildTime'] ?? '');
+    if ($buildTime === '') {
+        ob_start();
+        Utils::getBuildTime('');
+        $buildTime = ob_get_clean();
+    }
     ob_start();
     Utils::indexTheme('/assets/libs/emotes/');
     $emotesBase = ob_get_clean();
@@ -175,7 +178,7 @@ if (isset($_POST['void_action'])) {
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/files/open-sans-latin-wght-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/void-icon.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/bundle-3b97cdf947.css');?>">
-    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-3fab35466b.css');?>">
+    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-b44c764274.css');?>">
     <link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>"></noscript>
     <?php if(Utils::isSerif($setting)): ?>

@@ -469,20 +469,35 @@ class Utils
     }
 
     /**
-     * 输出建站时间（最早一篇文章的写作时间）
+     * 输出建站时间（优先使用超高级设置 buildTime，留空或无效时取最早一篇公开文章或独立页面的写作时间）
      * 
+     * @param string|null $configuredBuildTime
      * @return void
      */
-    public static function getBuildTime()
+    public static function getBuildTime($configuredBuildTime = null)
     {
+        if (null === $configuredBuildTime && isset($GLOBALS['VOIDSetting']['buildTime'])) {
+            $configuredBuildTime = $GLOBALS['VOIDSetting']['buildTime'];
+        }
+        if (is_string($configuredBuildTime) && trim($configuredBuildTime) !== '') {
+            require_once __DIR__ . '/Settings/bootstrap.php';
+            $override = VOID_Settings_Resolver::normalizeBuildTime($configuredBuildTime);
+            if ($override !== '') {
+                echo $override;
+                return;
+            }
+        }
+
         $db = \Typecho\Db::get();
         $content = $db->fetchRow($db->select('table.contents.created')->from('table.contents')
+            ->where('table.contents.type IN ?', array('post', 'page'))
             ->where('table.contents.status = ?', 'publish')
             ->where('table.contents.password IS NULL')
+            ->where('table.contents.created > ?', 0)
             ->order('table.contents.created', \Typecho\Db::SORT_ASC)
             ->limit(1));
-        if (is_array($content) && isset($content['created']))
-            echo date('Y-m-d\TH:i', $content['created']);
+        if (is_array($content) && isset($content['created']) && (int) $content['created'] > 0)
+            echo date('Y-m-d\TH:i', (int) $content['created']);
         else
             echo date('Y-m-d\TH:i');
     }
