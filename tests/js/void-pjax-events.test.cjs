@@ -1270,7 +1270,8 @@ test('main PJAX completion reinitializes Masonry once on the replaced DOM', () =
         },
         checkScrollTop() {},
         invalidateLoginAction() {},
-        lazyload() {}
+        lazyload() {},
+        syncPageShell() { calls.push('sync-shell'); }
     };
     context.VOID.scheduleTypography = () => {};
     context.VOID_Vote.reload = () => {};
@@ -1281,7 +1282,7 @@ test('main PJAX completion reinitializes Masonry once on the replaced DOM', () =
     context.VOID.beforePjaxReplace();
     context.VOID.afterPjax();
 
-    assert.deepEqual(calls, ['clear-math', 'destroy-masonry', 'init-masonry']);
+    assert.deepEqual(calls, ['clear-math', 'destroy-masonry', 'init-masonry', 'sync-shell']);
 });
 
 test('initialization defers typography until the entering animation is visible', () => {
@@ -1292,10 +1293,11 @@ test('initialization defers typography until the entering animation is visible',
         DarkModeSwitcher: { checkColorScheme() {} },
         MasonryCtrler: { init() {} },
         bindDismissEvents() {},
-        checkHeader() {},
+        checkHeader() { calls.push('check-header'); },
         checkScrollTop() { calls.push('scroll'); },
         headroom() {},
-        lazyload() {}
+        lazyload() {},
+        syncPageShell() { calls.push('sync-shell'); }
     };
     context.VOID_Content.parseBoardThumbs = () => {};
     context.VOID_Gallery.init = () => {};
@@ -1318,7 +1320,7 @@ test('initialization defers typography until the entering animation is visible',
 
     context.VOID.init();
 
-    assert.deepEqual(calls, ['typography', 'comments', 'scroll']);
+    assert.deepEqual(calls, ['typography', 'comments', 'scroll', 'sync-shell']);
 });
 
 test('typography readiness follows the opacity of entering content', () => {
@@ -1364,7 +1366,8 @@ test('PJAX rebuild marks login action stale while typography drops stale work', 
         MasonryCtrler: { init() {} },
         checkScrollTop() { calls.push('scroll'); },
         invalidateLoginAction() { loginFormClasses.add('need-refresh'); },
-        lazyload() {}
+        lazyload() {},
+        syncPageShell() { calls.push('sync-shell'); }
     };
     context.VOID_Content.parseBoardThumbs = () => {};
     context.VOID_Content.countWords = () => {};
@@ -1378,18 +1381,18 @@ test('PJAX rebuild marks login action stale while typography drops stale work', 
     context.AjaxComment.init = () => calls.push('comments');
 
     context.VOID.afterPjax();
-    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll']);
+    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll', 'sync-shell']);
     assert.equal(loginFormClasses.has('need-refresh'), true);
 
     flushAnimationFrame();
-    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll']);
+    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll', 'sync-shell']);
 
     flushAnimationFrame();
-    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll']);
+    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll', 'sync-shell']);
 
     typographyReady = true;
     flushAnimationFrame();
-    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll', 'pangu', 'littlefoot', 'math', 'hyphenate']);
+    assert.deepEqual(calls, ['prepareMath', 'comments', 'scroll', 'sync-shell', 'pangu', 'littlefoot', 'math', 'hyphenate']);
 
     calls.length = 0;
     context.VOID.scheduleTypography();

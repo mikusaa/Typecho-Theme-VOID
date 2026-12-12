@@ -9,10 +9,12 @@
  */
 if (!defined('__TYPECHO_ROOT_DIR__')) exit;
 $setting = $GLOBALS['VOIDSetting'];
+$isLargeCoverPost = $this->is('post') && $this->fields->posttype == '1';
 $banner = $setting['defaultBanner'];
 if($this->is('post') || $this->is('page')) {
     $banner = $this->fields->bannerStyle < 2 ? $this->fields->banner : '';
 }
+$headerHasNoBanner = !$isLargeCoverPost && empty($banner);
 ?>
 
 <body fontsize="<?php echo (int) Utils::getTextSize($setting); ?>" class="<?php
@@ -43,7 +45,7 @@ if($this->is('post') || $this->is('page')) {
         document.body.classList.toggle('theme-dark', document.documentElement.classList.contains('theme-dark'));
     </script>
     
-    <header class="header-mode-<?php echo (int) $setting['headerMode']; ?> <?php if(empty($banner)) echo 'force-dark no-banner'; ?>">
+    <header class="header-mode-<?php echo (int) $setting['headerMode']; ?><?php if($headerHasNoBanner) echo ' force-dark no-banner'; ?>">
         <div class="container wider">
             <nav>
                 <a role=button aria-label="展开导航" class="toggle" target="_self" href="javascript:void(0);" onclick="VOID_Ui.toggleNav(this);">

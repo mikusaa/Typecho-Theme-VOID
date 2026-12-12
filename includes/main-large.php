@@ -13,7 +13,6 @@ $setting = $GLOBALS['VOIDSetting'];
 ?>
 
 <main id="pjax-container" class="main-excerpt">
-    <script>(function(header){if(header){header.classList.remove('force-dark','no-banner');}}(document.querySelector('body>header')));</script>
     <title hidden>
         <?php Contents::title($this); ?>
     </title>

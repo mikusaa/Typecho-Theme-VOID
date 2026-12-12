@@ -667,11 +667,17 @@ outputSerializationAssertSame(
 $GLOBALS['VOIDSetting']['desktopBannerHeight'] = '';
 $GLOBALS['VOIDSetting']['mobileBannerHeight'] = '';
 
+$bannerSource = file_get_contents(dirname(__DIR__, 2) . '/includes/banner.php');
+outputSerializationAssertNotContains(
+    "document.querySelector('body>header')",
+    $bannerSource,
+    'banner 不再通过内联脚本修改外部 header 类名'
+);
 $mainLargeSource = file_get_contents(dirname(__DIR__, 2) . '/includes/main-large.php');
-outputSerializationAssertContains(
-    "header.classList.remove('force-dark','no-banner')",
+outputSerializationAssertNotContains(
+    "document.querySelector('body>header')",
     $mainLargeSource,
-    'main-large 同时移除 force-dark 与 no-banner 并校验 header 存在'
+    'main-large 不再通过内联脚本修改外部 header 类名'
 );
 outputSerializationAssertContains(
     "Utils::encodeJsonForHtml((string) \$this->fields->banner, '\"\"')",
@@ -699,6 +705,16 @@ foreach ($safeLinkCases as $case) {
     outputSerializationAssertSame($case[1], Utils::getSafeLinkUrl($case[0]), $case[2]);
 }
 $headerSource = file_get_contents(dirname(__DIR__, 2) . '/includes/header.php');
+outputSerializationAssertContains(
+    "\$isLargeCoverPost = \$this->is('post') && \$this->fields->posttype == '1';",
+    $headerSource,
+    'header 首屏渲染区分封面文章，避免误加 force-dark no-banner'
+);
+outputSerializationAssertContains(
+    '$headerHasNoBanner = !$isLargeCoverPost && empty($banner);',
+    $headerSource,
+    'header 仅在非封面文章且无头图时输出 force-dark no-banner'
+);
 $footerSource = file_get_contents(dirname(__DIR__, 2) . '/includes/footer.php');
 outputSerializationAssertSame(2, substr_count($headerSource, "Utils::getSafeLinkUrl(isset(\$item['link']) ? \$item['link'] : null)"), '桌面与移动导航都校验自定义链接协议');
 outputSerializationAssertSame(0, substr_count($headerSource, "Utils::escapeHtml(\$item['link'])"), '导航不再直接输出未校验的链接');

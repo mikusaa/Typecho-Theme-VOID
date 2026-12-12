@@ -290,6 +290,9 @@ function loadHeaderEnvironment() {
         reloadCount: () => reloadCount,
         searchForm,
         searchInput,
+        setBanner(nextBanner) {
+            selectors.set('.lazy-wrap', nextBanner ? [nextBanner] : []);
+        },
         settingPanel,
         toggle,
         year
@@ -326,6 +329,91 @@ test('scroll state toggles the return control and pull-up header at their existi
     assert.equal(environment.goTop.classList.contains('show'), true);
     environment.document.scrollingElement.scrollTop = 844;
     environment.context.VOID_Ui.checkGoTop();
+    assert.equal(environment.goTop.classList.contains('show'), false);
+
+    environment.header.classList.add('pull-up');
+    environment.setBanner(null);
+    environment.document.scrollingElement.scrollTop = 900;
+    environment.context.VOID_Ui.checkHeader();
+    assert.equal(environment.header.classList.contains('pull-up'), false);
+
+    environment.header.classList.add('pull-up');
+    environment.context.VOID_Ui.updateScrollState();
+    assert.equal(environment.header.classList.contains('pull-up'), false);
+    assert.equal(environment.goTop.classList.contains('show'), true);
+});
+
+test('syncPageShell reconciles header banner classes, scroll state, and Headroom across page transitions', () => {
+    const environment = loadHeaderEnvironment();
+    const headroomEvents = [];
+
+    environment.context.VOIDConfig.headerMode = 0;
+    environment.context.VOID_Ui.headroomInstance = {
+        pin() {
+            headroomEvents.push('pin');
+            environment.header.classList.remove('headroom--unpinned');
+            environment.header.classList.add('headroom--pinned');
+        },
+        top() {
+            headroomEvents.push('top');
+            environment.header.classList.add('headroom--top');
+            environment.header.classList.remove('headroom--not-top');
+        },
+        notTop() {
+            headroomEvents.push('notTop');
+            environment.header.classList.add('headroom--not-top');
+            environment.header.classList.remove('headroom--top');
+        }
+    };
+
+    // Simulate landing on a no-banner page at top after scrolling down on a previous page.
+    environment.header.classList.add('pull-up');
+    environment.header.classList.add('headroom--unpinned');
+    environment.header.classList.add('headroom--not-top');
+    environment.goTop.classList.add('show');
+    environment.lazyWrap.classList.add('no-banner');
+    environment.document.scrollingElement.scrollTop = 0;
+
+    environment.context.VOID_Ui.syncPageShell();
+
+    assert.equal(environment.header.classList.contains('force-dark'), true);
+    assert.equal(environment.header.classList.contains('no-banner'), true);
+    assert.equal(environment.header.classList.contains('pull-up'), false);
+    assert.equal(environment.goTop.classList.contains('show'), false);
+    assert.equal(environment.header.classList.contains('headroom--unpinned'), false);
+    assert.equal(environment.header.classList.contains('headroom--pinned'), true);
+    assert.equal(environment.header.classList.contains('headroom--top'), true);
+    assert.deepEqual(headroomEvents, ['pin', 'top']);
+
+    // Simulate transitioning to a large-cover page (no .lazy-wrap) at a restored scroll offset.
+    headroomEvents.length = 0;
+    environment.header.classList.add('pull-up');
+    environment.header.classList.add('headroom--unpinned');
+    environment.setBanner(null);
+    environment.document.scrollingElement.scrollTop = 900;
+
+    environment.context.VOID_Ui.syncPageShell();
+
+    assert.equal(environment.header.classList.contains('force-dark'), false);
+    assert.equal(environment.header.classList.contains('no-banner'), false);
+    assert.equal(environment.header.classList.contains('pull-up'), false);
+    assert.equal(environment.goTop.classList.contains('show'), true);
+    assert.equal(environment.header.classList.contains('headroom--not-top'), true);
+    assert.deepEqual(headroomEvents, ['pin', 'notTop']);
+
+    // Simulate headerMode == 2: still syncs no-banner classes and go-top, skips pull-up.
+    environment.context.VOIDConfig.headerMode = 2;
+    environment.context.VOID_Ui.headroomInstance = null;
+    environment.setBanner(environment.lazyWrap);
+    environment.lazyWrap.classList.add('no-banner');
+    environment.header.classList.add('pull-up');
+    environment.document.scrollingElement.scrollTop = 0;
+
+    environment.context.VOID_Ui.syncPageShell();
+
+    assert.equal(environment.header.classList.contains('force-dark'), true);
+    assert.equal(environment.header.classList.contains('no-banner'), true);
+    assert.equal(environment.header.classList.contains('pull-up'), true);
     assert.equal(environment.goTop.classList.contains('show'), false);
 });
 

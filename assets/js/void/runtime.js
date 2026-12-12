@@ -252,12 +252,12 @@ var VOID = {
         VOID.initEmotes();
         AjaxComment.init();
         VOID_Ui.checkScrollTop();
+        VOID_Ui.syncPageShell();
     },
 
     // 初始化单页应用
     init: function () {
         /* 初始化 UI */
-        VOID_Ui.checkHeader();
         VOID_Ui.DarkModeSwitcher.checkColorScheme();
         VOID_Ui.headroom();
         this.initPageContent({ isPjax: false });
