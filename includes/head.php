@@ -194,7 +194,7 @@ if (isset($_POST['void_action'])) {
     <script>
     window.VOIDConfig = <?php echo Utils::encodeJsonForHtml($voidConfig, '{}'); ?>;
     </script>
-    <script src="<?php Utils::indexTheme('/assets/header-a81386142b.js'); ?>"></script>
+    <script src="<?php Utils::indexTheme('/assets/header-b4fe762e9e.js'); ?>"></script>
     
     <?php echo $setting['head']; ?>
     <style>
