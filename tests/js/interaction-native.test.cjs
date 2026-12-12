@@ -643,7 +643,7 @@ test('native ready initializes once while runtime and clipboard follow replaced 
     assert.equal(runtime.intervals.length, 1);
     assert.equal(runtime.intervals[0].delay, 1000);
     assert.equal(runtime.uptime.textContent, '2 天 1 小时 2 分 3 秒');
-    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：天数）');
+    assert.equal(runtime.uptime.getAttribute('title'), null);
 
     runtime.context.loadClipboard();
     runtime.context.bindClipboard();
@@ -696,15 +696,13 @@ test('uptime cycles across four views, honors real calendar years, milestones, a
 
     clickHandler();
     assert.equal(runtime.uptime.textContent, '5 年 10 天 4 小时 5 分 6 秒');
-    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：周年）');
+    assert.equal(runtime.uptime.getAttribute('title'), null);
 
     clickHandler();
     assert.match(runtime.uptime.textContent, /^始于 2020-02-29 · 已走过 158,645,106 秒$/);
-    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：建站日与总秒数）');
 
     clickHandler();
     assert.match(runtime.uptime.textContent, /^地球已公转 \d+\.\d{7} 圈 · 光走了 \d+\.\d{7} 光年$/);
-    assert.equal(runtime.uptime.getAttribute('title'), '点击切换时间视角（当前：宇宙尺度）');
 
     clickHandler();
     assert.equal(runtime.uptime.textContent, '1836 天 4 小时 5 分 6 秒');

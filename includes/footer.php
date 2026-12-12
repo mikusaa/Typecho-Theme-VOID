@@ -14,7 +14,7 @@ $setting = $GLOBALS['VOIDSetting'];
             <div class="container wide">
                 <section>
                     <p>© <?php echo date('Y '); ?> <span class="brand"><?php echo Utils::escapeHtml(Utils::decodeHtmlText($this->options->title)); ?></span></p>
-                    <p>感谢陪伴：<button type="button" id="uptime" class="uptime-toggle" title="点击切换时间视角"></button></p>
+                    <p>感谢陪伴：<button type="button" id="uptime" class="uptime-toggle"></button></p>
                 </section>
                 <section>
                     <p>Powered by <a href="http://typecho.org/">Typecho</a> • <a href="https://blog.imalan.cn/archives/247/">Theme VOID</a></p>

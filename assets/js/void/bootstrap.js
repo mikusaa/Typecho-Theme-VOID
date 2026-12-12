@@ -6,12 +6,7 @@ function VOID_onReady(callback) {
     }
 }
 
-var VOID_UPTIME_MODES = [
-    { key: 'days', label: '天数' },
-    { key: 'years', label: '周年' },
-    { key: 'seconds', label: '建站日与总秒数' },
-    { key: 'cosmic', label: '宇宙尺度' }
-];
+var VOID_UPTIME_MODES = ['days', 'years', 'seconds', 'cosmic'];
 var VOID_UPTIME_EASTER_LINES = [
     '时间不会因为点得快就倒流哦',
     '手下留情，这只是行无辜的计时器',
@@ -112,7 +107,7 @@ function formatVoidRuntime(buildTimestamp, modeIndex, nowDate) {
     var startDate = new Date(buildTimestamp);
     var calendar = getVoidCalendarUptime(startDate, currentDate);
     var milestone = getVoidUptimeMilestone(totalDays, calendar);
-    var mode = VOID_UPTIME_MODES[modeIndex % VOID_UPTIME_MODES.length].key;
+    var mode = VOID_UPTIME_MODES[modeIndex % VOID_UPTIME_MODES.length];
 
     if (mode === 'years') {
         var yearText = calendar.years > 0
@@ -151,12 +146,6 @@ function initVoidRuntime(uptime, buildTimestamp) {
     var easterActive = false;
     var easterTimerId = null;
 
-    function syncHint() {
-        var mode = VOID_UPTIME_MODES[modeIndex];
-        var hint = '点击切换时间视角（当前：' + mode.label + '）';
-        uptime.setAttribute('title', hint);
-    }
-
     function renderCurrent() {
         if (easterActive) {
             return;
@@ -175,7 +164,6 @@ function initVoidRuntime(uptime, buildTimestamp) {
         }
     }
 
-    syncHint();
     renderCurrent();
 
     uptime.addEventListener('click', function () {
@@ -205,7 +193,6 @@ function initVoidRuntime(uptime, buildTimestamp) {
             clearEasterState();
         }
         modeIndex = (modeIndex + 1) % VOID_UPTIME_MODES.length;
-        syncHint();
         renderCurrent();
     });
 
