@@ -125,7 +125,7 @@ $setting = $GLOBALS['VOIDSetting'];
         <script defer src="<?php Utils::indexTheme('/assets/service-worker-registration-2a91592b93.js'); ?>"></script>
         <script src="<?php Utils::indexTheme('/assets/bundle-header-054bac83fe.js'); ?>"></script>
         <script src="<?php Utils::indexTheme('/assets/bundle-4590e7a4b4.js'); ?>"></script>
-        <script src="<?php Utils::indexTheme('/assets/VOID-83ffcc35f1.js'); ?>"></script>
+        <script src="<?php Utils::indexTheme('/assets/VOID-22d00284d2.js'); ?>"></script>
         <?php if($setting['pjax']): ?>
         <script>
             if (VOID.pjaxReloadHandler) {

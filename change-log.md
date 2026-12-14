@@ -2,6 +2,7 @@
 
 **开发中 | Unreleased**
 
+* 重构：[正文多图排版] 废除 `[photos]` 在 3 张及以上时的横向滚动条（`strip`）、拖拽与悬浮翻页按钮，改用「智能融合」纵向自适应排布：含图题（`figcaption`）或超长竖屏截图（宽高比 `< 0.65`）的图集采用无裁切自适应等高多行（平衡分行、行高封顶并居中未铺满行，修复双竖图过高）；无图题常规配图采用扩展版紧凑网格拼图（支持任意张数、3 图朝向自适应构图，并配合 PhotoSwipe 裁切缩略图过渡）；无预设尺寸图片加载完成后自动补算比例并防抖重排，同步更新 PHP 预判分类、宽屏 `largePhotoSet`、`.sidebar-show` 与移动端适配。
 * 修复：[PJAX/顶栏] 首次加载与 PJAX 切页后统一调用 `VOID_Ui.syncPageShell()` 同步重算顶栏 `force-dark` / `no-banner`、`pull-up`、`Headroom` 显隐与返回顶部按钮 `#go-top.show`，修复切页后状态残留及切入封面文章（`posttype = 1`）时 `pull-up` 无法清除的问题；同步对齐 `includes/header.php` 对封面文章的首屏渲染判断，并移除 `includes/banner.php` 与 `includes/main-large.php` 中直接修改外部顶栏的内联 `<script>`。
 * 修复：[建站时间] `Utils::getBuildTime()` 查询限定为公开的文章与独立页面（`type IN ('post', 'page')`）且 `created > 0`，并在格式化前校验有效时间戳，避免未发布的草稿（`post_draft` / `page_draft`、`created = 0`）或附件导致建站时间误判为 `1970-01-01`（Unix 纪元）；同步在超高级设置新增可选 `buildTime` 字段支持手动指定建站时间（留空或无效时自动回退查询）。
 * 新增：[页脚运行时间] 页脚运行时间支持点击与键盘切换四种时间视角（天数、按真实公历计算的周年、建站日期与实时总秒数、地球公转圈数与光年距离），并在建站周年日与整天里程碑附带祝福提示、短时间连续点击触发隐藏彩蛋文案。
