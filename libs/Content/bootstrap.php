@@ -8,6 +8,7 @@ require_once __DIR__ . '/Transform/Alerts.php';
 require_once __DIR__ . '/Transform/PhotoSets.php';
 require_once __DIR__ . '/Transform/Emotes.php';
 require_once __DIR__ . '/Transform/Images.php';
+require_once __DIR__ . '/Transform/Videos.php';
 require_once __DIR__ . '/Transform/BannerSource.php';
 require_once __DIR__ . '/Transform/Markdown.php';
 require_once __DIR__ . '/Pipeline.php';

@@ -44,6 +44,7 @@ class VOID_Content_Pipeline
             !empty($settings['largePhotoSet'])
         );
         $text = VOID_Content_Transform_Alerts::transform($text);
+        $text = VOID_Content_Transform_Videos::transform($text, $isFeedContext);
 
         if ($isFeedContext) {
             return self::sanitizeFeedHtml($text);

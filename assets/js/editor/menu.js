@@ -31,6 +31,8 @@ var VOID_Editor_Menu = (function () {
     var MENU_ITEMS = [
         { action: 'photos', label: '图集', meta: '[photos]' },
         { action: 'details', label: '折叠块', meta: '<details>' },
+        { action: 'video', label: '视频', meta: '<video>' },
+        { action: 'gif-video', label: '动图视频', meta: 'GIF' },
         { action: 'emotes', label: '表情', meta: '选择器' },
         { alertType: 'NOTE', label: '说明', meta: 'NOTE' },
         { alertType: 'TIP', label: '提示', meta: 'TIP' },
@@ -40,6 +42,7 @@ var VOID_Editor_Menu = (function () {
     ];
     var PHOTOS_TEMPLATE = '\n\n[photos]\n\n[/photos]\n\n';
     var DETAILS_TITLE = '折叠标题';
+    var VIDEO_URL_PLACEHOLDER = '视频地址';
     var PLACEHOLDER = '提示内容';
     var instance = null;
 
@@ -51,9 +54,23 @@ var VOID_Editor_Menu = (function () {
         var placeholder = type === 'details' ? '折叠内容' : PLACEHOLDER;
         var body;
         var lines;
+        var videoSrc;
 
-        if (type !== 'details' && !isSupportedType(type)) {
+        if (type !== 'details' && type !== 'video' && type !== 'gif-video' && !isSupportedType(type)) {
             return null;
+        }
+
+        if (type === 'video' || type === 'gif-video') {
+            videoSrc = selection === undefined || selection === null ? '' : String(selection).trim();
+            if (videoSrc === '') {
+                videoSrc = VIDEO_URL_PLACEHOLDER;
+            } else {
+                videoSrc = videoSrc.replace(/"/g, '&quot;');
+            }
+            if (type === 'video') {
+                return '<video src="' + videoSrc + '" controls playsinline></video>';
+            }
+            return '<video src="' + videoSrc + '" loop muted playsinline></video>';
         }
 
         body = selection === undefined || selection === null || selection === ''
@@ -130,6 +147,12 @@ var VOID_Editor_Menu = (function () {
         if (type === 'details') {
             start = insertedStart + template.indexOf(DETAILS_TITLE);
             end = start + DETAILS_TITLE.length;
+        } else if ((type === 'video' || type === 'gif-video') && selected.trim() === '') {
+            start = insertedStart + template.indexOf(VIDEO_URL_PLACEHOLDER);
+            end = start + VIDEO_URL_PLACEHOLDER.length;
+        } else if (type === 'video' || type === 'gif-video') {
+            start = insertedStart + template.length;
+            end = start;
         } else if (selected === '') {
             start = insertedStart + template.indexOf(PLACEHOLDER);
             end = start + PLACEHOLDER.length;
@@ -253,11 +276,13 @@ var VOID_Editor_Menu = (function () {
         menu.appendChild(createMenuItem(MENU_ITEMS[0]));
         menu.appendChild(createMenuItem(MENU_ITEMS[1]));
         menu.appendChild(createMenuItem(MENU_ITEMS[2]));
+        menu.appendChild(createMenuItem(MENU_ITEMS[3]));
+        menu.appendChild(createMenuItem(MENU_ITEMS[4]));
         separator.className = 'void-editor-menu__separator';
         separator.setAttribute('aria-hidden', 'true');
         menu.appendChild(separator);
         menu.appendChild(createMenuLabel('提示块'));
-        MENU_ITEMS.slice(3).forEach(function (item) {
+        MENU_ITEMS.slice(5).forEach(function (item) {
             menu.appendChild(createMenuItem(item));
         });
 

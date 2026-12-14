@@ -36,6 +36,7 @@ test('assembled VOID source preserves the public classic-script globals and star
         'var VOID_Gallery = {',
         'var VOID_PhotoSwipe = {',
         'var VOID_RewardDialog = {',
+        'var VOID_VideoPlayers = {',
         'var VOID = {',
         'var VOID_Vote = {',
         'var Share = {',

@@ -322,11 +322,17 @@ test('creates one VOID entry with the fixed menu order and one emote host', () =
     assert.equal(environment.document.getElementById('wmd-alerts-button'), null);
     assert.deepEqual(
         items.map((item) => item.getAttribute('data-void-action') || item.getAttribute('data-alert-type')),
-        ['photos', 'details', 'emotes', 'NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']
+        ['photos', 'details', 'video', 'gif-video', 'emotes', 'NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']
     );
     assert.equal(items[1].children[1].textContent, '折叠块');
     assert.equal(items[1].children[2].tagName, 'CODE');
     assert.equal(items[1].children[2].textContent, '<details>');
+    assert.equal(items[2].children[1].textContent, '视频');
+    assert.equal(items[2].children[2].tagName, 'CODE');
+    assert.equal(items[2].children[2].textContent, '<video>');
+    assert.equal(items[3].children[1].textContent, '动图视频');
+    assert.equal(items[3].children[2].tagName, 'CODE');
+    assert.equal(items[3].children[2].textContent, 'GIF');
     assert.equal(environment.getMountCount(), 1);
     assert.equal(environment.getMountOptions().manualTrigger, true);
     assert.equal(environment.getMountOptions().trigger.id, 'void-editor-menu-trigger');
@@ -351,7 +357,7 @@ test('inserts the existing photos template and all Alert types from the menu', (
     assert.equal(environment.field.value, '正文\n\n[photos]\n\n[/photos]\n\n');
     assert.equal(photoInputEvents, 1, 'insertPhotos dispatches native bubbling input event without jQuery');
 
-    for (let index = 3; index < items.length; index++) {
+    for (let index = 5; index < items.length; index++) {
         const type = items[index].getAttribute('data-alert-type');
         environment.field.value = '选区';
         environment.field.selectionStart = 0;
@@ -359,6 +365,44 @@ test('inserts the existing photos template and all Alert types from the menu', (
         items[index].click();
         assert.equal(environment.field.value, `> [!${type}]\n> 选区`);
     }
+});
+
+test('inserts regular video and GIF video templates and selects URL placeholder or uses selected URL', () => {
+    const environment = createEnvironment();
+    environment.menu.init();
+    const items = menuItems(environment.document);
+
+    items[2].click();
+    assert.equal(
+        environment.field.value,
+        '<video src="视频地址" controls playsinline></video>'
+    );
+    assert.equal(
+        environment.field.value.slice(environment.field.selectionStart, environment.field.selectionEnd),
+        '视频地址'
+    );
+
+    environment.field.value = '';
+    environment.field.selectionStart = 0;
+    environment.field.selectionEnd = 0;
+    items[3].click();
+    assert.equal(
+        environment.field.value,
+        '<video src="视频地址" loop muted playsinline></video>'
+    );
+    assert.equal(
+        environment.field.value.slice(environment.field.selectionStart, environment.field.selectionEnd),
+        '视频地址'
+    );
+
+    environment.field.value = 'https://static.himiku.com/video/clip.mp4';
+    environment.field.selectionStart = 0;
+    environment.field.selectionEnd = environment.field.value.length;
+    items[3].click();
+    assert.equal(
+        environment.field.value,
+        '<video src="https://static.himiku.com/video/clip.mp4" loop muted playsinline></video>'
+    );
 });
 
 test('inserts a closed details block and selects its title from the menu', () => {
@@ -438,7 +482,7 @@ test('separates details from neighboring text and preserves document line ending
     }
 });
 
-for (const [itemIndex, placeholder] of [[1, '折叠标题'], [3, '提示内容']]) {
+for (const [itemIndex, placeholder] of [[1, '折叠标题'], [2, '视频地址'], [3, '视频地址'], [5, '提示内容']]) {
     test(`preserves editor and document scroll when inserting ${placeholder} into existing content`, () => {
         const environment = createEnvironment();
         const field = environment.field;
@@ -519,7 +563,7 @@ test('switches the VOID trigger between the menu and emote picker', () => {
     const items = menuItems(environment.document);
 
     trigger.click();
-    items[2].click();
+    items[4].click();
     assert.equal(popup.hidden, true);
     assert.equal(controller.picker.isOpen, true);
     assert.equal(trigger.getAttribute('aria-haspopup'), 'dialog');

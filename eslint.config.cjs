@@ -128,6 +128,7 @@ module.exports = [
                 VOID_RewardDialog: 'writable',
                 VOID_Ui: 'readonly',
                 VOID_Util: 'readonly',
+                VOID_VideoPlayers: 'writable',
                 VOID_Vote: 'writable',
                 WeakMap: 'readonly',
                 littlefoot: 'readonly',

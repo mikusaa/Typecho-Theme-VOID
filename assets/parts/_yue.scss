@@ -659,6 +659,16 @@
 .yue figure iframe {
     margin: auto;
 }
+.yue video {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0 auto;
+}
+.yue audio {
+    display: block;
+    max-width: 100%;
+}
 .yue table pre {
     margin: 0;
     padding: 0;
