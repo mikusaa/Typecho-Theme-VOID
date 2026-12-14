@@ -37,6 +37,7 @@ class FakeElement {
         this.hidden = false;
         this.listenerOptions = new Map();
         this.listeners = new Map();
+        this.nodeType = 1;
         this.offsetLeft = 0;
         this.offsetWidth = 100;
         this.open = false;
@@ -64,6 +65,19 @@ class FakeElement {
             }
         });
         this.tagName = tagName.toUpperCase();
+        this.textContent = '';
+    }
+
+    get firstChild() {
+        return this.children[0] || null;
+    }
+
+    get nextSibling() {
+        if (!this.parentNode) {
+            return null;
+        }
+        const index = this.parentNode.children.indexOf(this);
+        return this.parentNode.children[index + 1] || null;
     }
 
     addEventListener(name, listener, options) {
@@ -81,6 +95,10 @@ class FakeElement {
     }
 
     appendChild(child) {
+        if (child && child.nodeType === 11) {
+            child.children.slice().forEach((item) => this.appendChild(item));
+            return child;
+        }
         if (child.parentNode) {
             child.parentNode.removeChild(child);
         }
@@ -93,6 +111,10 @@ class FakeElement {
     insertBefore(child, reference) {
         let index;
 
+        if (child && child.nodeType === 11) {
+            child.children.slice().forEach((item) => this.insertBefore(item, reference));
+            return child;
+        }
         if (child.parentNode) {
             child.parentNode.removeChild(child);
         }
@@ -210,6 +232,15 @@ class FakeElement {
         }
         if (selector === '[data-void-photo-next]') {
             return this.hasAttribute('data-void-photo-next');
+        }
+        if (selector === '[data-void-photo-set]') {
+            return this.hasAttribute('data-void-photo-set');
+        }
+        if (selector === 'figcaption') {
+            return this.tagName === 'FIGCAPTION';
+        }
+        if (selector === 'img') {
+            return this.tagName === 'IMG';
         }
         return false;
     }
@@ -342,6 +373,12 @@ class FakeDocument extends FakeElement {
             };
         }
         return element;
+    }
+
+    createDocumentFragment() {
+        const fragment = new FakeElement('#fragment');
+        fragment.nodeType = 11;
+        return fragment;
     }
 
     getElementById(id) {
@@ -518,6 +555,26 @@ function loadVoid(options = {}) {
     FakePhotoSwipeLightbox.instances = [];
     window.PhotoSwipe = PhotoSwipeCore;
     window.PhotoSwipeLightbox = PhotoSwipeLightbox;
+    const resizeObservers = [];
+    if (options.resizeObserver) {
+        window.ResizeObserver = class FakeResizeObserver {
+            constructor(callback) {
+                this.callback = callback;
+                this.observed = [];
+                this.disconnected = false;
+                resizeObservers.push(this);
+            }
+            observe(target) {
+                this.observed.push(target);
+            }
+            disconnect() {
+                this.disconnected = true;
+            }
+            trigger(entries) {
+                this.callback(entries, this);
+            }
+        };
+    }
 
     const context = {
         Date: ContextDate,
@@ -530,7 +587,7 @@ function loadVoid(options = {}) {
         [readHeaderModule('util'), readVoidSource()].join('\n'),
         context
     );
-    return { context, document, PhotoSwipeLightbox, window };
+    return { context, document, PhotoSwipeLightbox, resizeObservers, window };
 }
 
 function preventableEvent(properties = {}) {
@@ -604,50 +661,66 @@ function createRewardSource(root, document) {
     return { closeButton, content, dialog, rewardImage, trigger };
 }
 
-function createStripFixture(options = {}) {
-    const { context } = loadVoid(options);
-    const root = new FakeElement('main');
-    const set = new FakeElement('div');
-    const link = new FakeElement('a');
-    set.setAttribute('data-void-photo-layout', 'strip');
-    link.setAttribute('data-void-image-zoom', '');
-    set.appendChild(link);
-    root.appendChild(set);
-    root.querySelectorAll = (selector) => selector === '[data-void-photo-set]' ? [set] : [];
-    context.VOID_PhotoSets.init(root);
-    return { context, link, root, set };
-}
-
-function createStripControlFixture(options = {}) {
-    const { context, window } = loadVoid(options);
+function createPhotoSetFixture(items, options = {}) {
+    const env = loadVoid(options);
     const root = new FakeElement('main');
     const set = new FakeElement('div');
     const figures = [];
-    const itemWidth = 220;
-    const gap = 8;
-    const padding = 24;
 
-    set.setAttribute('data-void-photo-layout', 'strip');
-    set.clientWidth = 320;
-    set.scrollWidth = padding * 2 + itemWidth * 4 + gap * 3;
+    set.setAttribute('data-void-photo-set', '');
+    set.setAttribute('data-void-photo-count', String(items.length));
+    set.setAttribute('data-void-photo-layout', options.initialLayout || (items.length <= 1 ? 'single' : 'grid'));
+    set.clientWidth = options.containerWidth === undefined ? 820 : options.containerWidth;
     set.rect = { left: 0, top: 0, width: set.clientWidth, height: 300 };
-    for (let index = 0; index < 4; index++) {
-        const figure = new FakeElement('figure');
-        figure.setAttribute('data-void-image-item', '');
-        figure.rectProvider = () => ({
-            left: set.rect.left + padding + index * (itemWidth + gap) - set.scrollLeft,
-            top: 0,
-            width: itemWidth,
-            height: 260
-        });
-        figures.push(figure);
+    if (options.viewportWidth !== undefined) {
+        env.window.innerWidth = options.viewportWidth;
     }
-    set.querySelectorAll = (selector) => selector === 'figure[data-void-image-item]' ? figures : [];
-    root.appendChild(set);
-    root.querySelectorAll = (selector) => selector === '[data-void-photo-set]' ? [set] : [];
-    context.VOID_PhotoSets.init(root);
 
-    return { context, figures, root, set, window };
+    items.forEach((item) => {
+        const figure = new FakeElement('figure');
+        const link = new FakeElement('a');
+        const image = new FakeElement('img');
+
+        figure.setAttribute('data-void-image-item', '');
+        if (item.semantic !== false && item.width > 0 && item.height > 0) {
+            figure.setAttribute('data-void-image-width', String(item.width));
+            figure.setAttribute('data-void-image-height', String(item.height));
+            figure.style.setProperty('--void-image-ratio', String(item.width / item.height));
+            image.setAttribute('width', String(item.width));
+            image.setAttribute('height', String(item.height));
+        }
+
+        link.setAttribute('data-void-image-zoom', '');
+        link.setAttribute('href', item.href || '/photo.jpg');
+        image.setAttribute('data-void-image-content', '');
+        image.complete = item.complete !== false;
+        image.naturalWidth = item.naturalWidth === undefined ? (item.width || 0) : item.naturalWidth;
+        image.naturalHeight = item.naturalHeight === undefined ? (item.height || 0) : item.naturalHeight;
+        link.appendChild(image);
+        figure.appendChild(link);
+
+        if (item.caption !== undefined || item.captionEmote) {
+            const figcaption = new FakeElement('figcaption');
+            figcaption.textContent = item.caption || '';
+            if (item.captionEmote) {
+                const emote = new FakeElement('img');
+                emote.className = 'biaoqing';
+                figcaption.appendChild(emote);
+            }
+            figure.appendChild(figcaption);
+        }
+
+        set.appendChild(figure);
+        figures.push({ figure, image, link });
+    });
+
+    root.appendChild(set);
+    env.document.root = root;
+    if (options.autoInit !== false) {
+        env.context.VOID_PhotoSets.init(root);
+    }
+
+    return { ...env, figures, root, set };
 }
 
 test('photo layout classification and dimension priority are deterministic', () => {
@@ -662,8 +735,11 @@ test('photo layout classification and dimension priority are deterministic', () 
 
     assert.equal(context.VOID_PhotoSets.__test.classifyLayout(0), 'single');
     assert.equal(context.VOID_PhotoSets.__test.classifyLayout(1), 'single');
-    assert.equal(context.VOID_PhotoSets.__test.classifyLayout(2), 'pair');
-    assert.equal(context.VOID_PhotoSets.__test.classifyLayout(3), 'strip');
+    assert.equal(context.VOID_PhotoSets.__test.classifyLayout(2), 'grid');
+    assert.equal(context.VOID_PhotoSets.__test.classifyLayout(3), 'grid');
+    assert.equal(context.VOID_PhotoSets.__test.classifyLayout(2, { hasCaptions: true }), 'rows');
+    assert.equal(context.VOID_PhotoSets.__test.classifyLayout(3, { hasTallPortrait: true }), 'rows');
+    assert.equal(context.VOID_PhotoSets.__test.tallPortraitRatioThreshold, 0.65);
     assert.equal(context.VOID_PhotoSets.resolveDimensions(figure, image).source, 'semantic');
 
     figure.removeAttribute('data-void-image-width');
@@ -731,224 +807,199 @@ test('an early lazyload error does not discard later dimension hydration', () =>
     assert.equal(image.listenerCount('load'), 0);
 });
 
-test('strip drag uses a threshold, suppresses only the resulting click, and never binds wheel', () => {
-    const { context, link, root, set } = createStripFixture({ now: () => 1000 });
+test('Scheme C routes captioned or tall-portrait sets to uncropped rows and regular sets to grid', () => {
+    const { context } = loadVoid();
 
-    context.VOID_PhotoSets.init(root);
-    assert.equal(set.listenerCount('pointerdown'), 1);
-    assert.equal(set.listenerCount('pointerleave'), 1);
-    assert.equal(set.listenerCount('lostpointercapture'), 1);
-    assert.equal(set.listenerCount('wheel'), 0);
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([1.8, 1.8]), '2-wide');
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([0.75, 0.75]), '2-portrait');
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([1.33, 0.75]), '2');
 
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 1, pointerType: 'mouse' });
-    assert.deepEqual(set.setPointerCaptureCalls, []);
-    const smallMove = preventableEvent({ clientX: 96, pointerId: 1 });
-    set.dispatch('pointermove', smallMove);
-    assert.equal(smallMove.defaultPrevented, false);
-    assert.equal(set.scrollLeft, 0);
-    assert.deepEqual(set.setPointerCaptureCalls, []);
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([0.654, 1.5, 1.5]), '3-left');
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([1.33, 1.33, 0.71]), '3-right');
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([1.78, 1.33, 1.33]), '3-top');
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([1.33, 0.75, 0.75]), '3-top');
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([0.75, 0.75, 0.75]), '3-cols');
 
-    set.dispatch('pointerup', { pointerId: 1 });
-    const ordinaryClick = preventableEvent({ target: link });
-    set.dispatch('click', ordinaryClick);
-    assert.equal(ordinaryClick.defaultPrevented, false);
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([0.75, 0.75, 0.75, 0.75]), '4-portrait');
+    assert.equal(context.VOID_PhotoSets.__test.classifyGridVariant([1.33, 0.78, 0.72, 1.33]), '4');
 
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 1, pointerType: 'mouse' });
-    const dragMove = preventableEvent({ clientX: 78, pointerId: 1 });
-    set.dispatch('pointermove', dragMove);
-    assert.equal(dragMove.defaultPrevented, true);
-    assert.equal(set.scrollLeft, 22);
-    assert.equal(set.classList.contains('is-dragging'), true);
-    assert.deepEqual(set.setPointerCaptureCalls, [1]);
-    set.dispatch('pointerup', { pointerId: 1 });
-    assert.equal(set.classList.contains('is-dragging'), false);
-    assert.deepEqual(set.releasePointerCaptureCalls, [1]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(5, false)), [2, 3]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(6, false)), [3, 3]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(6, true)), [2, 2, 2]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(7, false)), [3, 4]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(7, true)), [2, 3, 2]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(8, false)), [4, 4]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(8, true)), [2, 3, 3]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(9, false)), [3, 3, 3]);
+    assert.deepEqual(Array.from(context.VOID_PhotoSets.__test.getGridRowPartition(10, false)), [3, 3, 2, 2]);
 
-    const suppressedClick = preventableEvent({ target: link });
-    suppressedClick.stopImmediatePropagation = () => { suppressedClick.stopped = true; };
-    set.dispatch('click', suppressedClick);
-    assert.equal(suppressedClick.defaultPrevented, true);
-    assert.equal(suppressedClick.stopped, true);
+    const emoteOnlyCaption = createPhotoSetFixture([
+        { width: 1600, height: 900, caption: '  ', captionEmote: true },
+        { width: 1600, height: 900 }
+    ]);
+    assert.equal(emoteOnlyCaption.set.getAttribute('data-void-photo-layout'), 'rows');
 
-    const nextClick = preventableEvent({ target: link });
-    set.dispatch('click', nextClick);
-    assert.equal(nextClick.defaultPrevented, false);
+    const emptyCaption = createPhotoSetFixture([
+        { width: 1600, height: 900, caption: '   ' },
+        { width: 1600, height: 900 }
+    ]);
+    assert.equal(emptyCaption.set.getAttribute('data-void-photo-layout'), 'grid');
+    assert.equal(emptyCaption.set.getAttribute('data-void-photo-grid'), '2-wide');
 
-    const touchMove = preventableEvent({ clientX: 20, pointerId: 2 });
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 2, pointerType: 'touch' });
-    set.dispatch('pointermove', touchMove);
-    assert.equal(touchMove.defaultPrevented, false);
+    const tallPair = createPhotoSetFixture([
+        { width: 1220, height: 2712 },
+        { width: 1220, height: 2712 }
+    ]);
+    assert.equal(tallPair.set.getAttribute('data-void-photo-layout'), 'rows');
+    assert.equal(tallPair.set.children.length, 1);
+    assert.equal(tallPair.set.children[0].className, 'void-photo-row is-centered');
 
-    context.VOID_PhotoSets.destroy();
-    context.VOID_PhotoSets.destroy();
-    assert.equal(set.listenerCount('pointerdown'), 0);
+    const regularPortraits = createPhotoSetFixture([
+        { width: 3024, height: 4032 },
+        { width: 3024, height: 4032 },
+        { width: 3024, height: 4032 }
+    ]);
+    assert.equal(regularPortraits.set.getAttribute('data-void-photo-layout'), 'grid');
+    assert.equal(regularPortraits.set.getAttribute('data-void-photo-grid'), '3-cols');
 });
 
-test('strip pointerleave clears pending drags but leaves captured drags active', () => {
-    const { context, set } = createStripFixture({ now: () => 1000 });
+test('justified row DP caps tall pairs, centers incomplete rows, and avoids orphan mobile rows', () => {
+    const { context } = loadVoid();
+    const { computeJustifiedRows, getRowsOptions } = context.VOID_PhotoSets.__test;
 
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 11, pointerType: 'mouse' });
-    set.dispatch('pointermove', preventableEvent({ clientX: 96, pointerId: 11 }));
-    set.dispatch('pointerleave', { pointerId: 11 });
+    const desktopOpts = getRowsOptions(820, 1280);
+    const tallPairRows = computeJustifiedRows([0.45, 0.45], 820, desktopOpts);
+    assert.equal(tallPairRows.length, 1);
+    assert.equal(tallPairRows[0].centered, true);
+    assert.equal(tallPairRows[0].height, desktopOpts.maxRowH);
+    assert.ok(tallPairRows[0].widths[0] < 220);
 
-    const staleMove = preventableEvent({ clientX: 70, pointerId: 11 });
-    set.dispatch('pointermove', staleMove);
-    assert.equal(staleMove.defaultPrevented, false);
-    assert.equal(set.scrollLeft, 0);
-    assert.deepEqual(set.setPointerCaptureCalls, []);
-    assert.equal(set.classList.contains('is-dragging'), false);
+    const desktopFiveShots = computeJustifiedRows([0.45, 0.45, 0.45, 0.45, 0.45], 820, desktopOpts);
+    assert.equal(desktopFiveShots.length, 1);
+    assert.equal(desktopFiveShots[0].centered, false);
+    assert.ok(Math.abs(desktopFiveShots[0].widths.reduce((sum, w) => sum + w, 0) + 6 * 4 - 820) < 0.01);
 
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 12, pointerType: 'mouse' });
-    set.dispatch('pointermove', preventableEvent({ clientX: 80, pointerId: 12 }));
-    assert.equal(set.scrollLeft, 20);
-    assert.deepEqual(set.setPointerCaptureCalls, [12]);
-    assert.equal(set.classList.contains('is-dragging'), true);
+    const mobileOpts = getRowsOptions(350, 390);
+    const mobileFourShots = computeJustifiedRows([0.45, 0.45, 0.45, 0.45], 350, mobileOpts);
+    assert.deepEqual(Array.from(mobileFourShots, (r) => r.count), [2, 2]);
+    assert.equal(mobileFourShots[0].centered, true);
+    assert.equal(mobileFourShots[1].centered, true);
 
-    set.dispatch('pointerleave', { pointerId: 12 });
-    const capturedMove = preventableEvent({ clientX: 70, pointerId: 12 });
-    set.dispatch('pointermove', capturedMove);
-    assert.equal(capturedMove.defaultPrevented, true);
-    assert.equal(set.scrollLeft, 30);
-    assert.equal(set.classList.contains('is-dragging'), true);
+    const mobileFiveShots = computeJustifiedRows([0.45, 0.45, 0.45, 0.45, 0.45], 350, mobileOpts);
+    assert.deepEqual(Array.from(mobileFiveShots, (r) => r.count), [3, 2]);
 
-    set.dispatch('pointerup', { pointerId: 12 });
-    assert.deepEqual(set.releasePointerCaptureCalls, [12]);
-    context.VOID_PhotoSets.destroy();
+    const mobileMixedCaptioned = computeJustifiedRows([4 / 3, 2895 / 4030, 4 / 3], 350, mobileOpts);
+    assert.deepEqual(Array.from(mobileMixedCaptioned, (r) => r.count), [2, 1]);
+    assert.ok(mobileMixedCaptioned[0].widths[1] > 110);
+
+    const wideOpts = getRowsOptions(1200, 1440);
+    assert.equal(wideOpts.maxRowH, 480);
+    const wideThreeShots = computeJustifiedRows([0.45, 0.45, 0.45], 1200, wideOpts);
+    assert.equal(wideThreeShots.length, 1);
+    assert.equal(wideThreeShots[0].centered, true);
+    assert.equal(wideThreeShots[0].height, 480);
 });
 
-test('strip pointerleave clears a drag when pointer capture fails', () => {
-    const { context, set } = createStripFixture({ now: () => 1000 });
-    set.setPointerCapture = () => {
-        throw new Error('capture failed');
-    };
+test('multi-row grid builds responsive subrows for 5+ photos and restores clean DOM on destroy', () => {
+    const items = Array.from({ length: 6 }, (_, index) => ({
+        width: 1600,
+        height: 1200,
+        href: `/photo-${index + 1}.jpg`
+    }));
+    const { context, document, figures, set, window } = createPhotoSetFixture(items, {
+        containerWidth: 820,
+        viewportWidth: 1280
+    });
 
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 13, pointerType: 'mouse' });
-    set.dispatch('pointermove', preventableEvent({ clientX: 80, pointerId: 13 }));
-    assert.equal(set.scrollLeft, 20);
-    assert.equal(set.classList.contains('is-dragging'), true);
+    assert.equal(set.getAttribute('data-void-photo-layout'), 'grid');
+    assert.equal(set.getAttribute('data-void-photo-grid'), 'multi');
+    assert.equal(set.children.length, 2);
+    assert.equal(set.children[0].className, 'void-photo-grid-row');
+    assert.equal(set.children[0].getAttribute('data-void-grid-cols'), '3');
+    assert.equal(set.children[1].getAttribute('data-void-grid-cols'), '3');
 
-    set.dispatch('pointerleave', { pointerId: 13 });
-    const staleMove = preventableEvent({ clientX: 60, pointerId: 13 });
-    set.dispatch('pointermove', staleMove);
-    assert.equal(staleMove.defaultPrevented, false);
-    assert.equal(set.scrollLeft, 20);
-    assert.equal(set.classList.contains('is-dragging'), false);
-    assert.deepEqual(set.releasePointerCaptureCalls, []);
-    context.VOID_PhotoSets.destroy();
-});
-
-test('strip lostpointercapture clears only the matching drag without suppressing clicks', () => {
-    const { context, link, set } = createStripFixture({ now: () => 1000 });
-
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 21, pointerType: 'mouse' });
-    set.dispatch('pointermove', preventableEvent({ clientX: 80, pointerId: 21 }));
-    set.dispatch('lostpointercapture', { pointerId: 99 });
-    assert.equal(set.classList.contains('is-dragging'), true);
-
-    set.dispatch('lostpointercapture', { pointerId: 21 });
-    const staleMove = preventableEvent({ clientX: 60, pointerId: 21 });
-    set.dispatch('pointermove', staleMove);
-    assert.equal(staleMove.defaultPrevented, false);
-    assert.equal(set.scrollLeft, 20);
-    assert.equal(set.classList.contains('is-dragging'), false);
-    assert.deepEqual(set.releasePointerCaptureCalls, []);
-
-    const click = preventableEvent({ target: link });
-    set.dispatch('click', click);
-    assert.equal(click.defaultPrevented, false);
-    context.VOID_PhotoSets.destroy();
-});
-
-test('strip pointercancel releases capture without suppressing the next click', () => {
-    const { context, link, set } = createStripFixture({ now: () => 1000 });
-
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 22, pointerType: 'mouse' });
-    set.dispatch('pointermove', preventableEvent({ clientX: 80, pointerId: 22 }));
-    set.dispatch('pointercancel', { pointerId: 22 });
-    assert.equal(set.classList.contains('is-dragging'), false);
-    assert.deepEqual(set.releasePointerCaptureCalls, [22]);
-
-    const staleMove = preventableEvent({ clientX: 60, pointerId: 22 });
-    set.dispatch('pointermove', staleMove);
-    assert.equal(staleMove.defaultPrevented, false);
-    assert.equal(set.scrollLeft, 20);
-
-    const click = preventableEvent({ target: link });
-    set.dispatch('click', click);
-    assert.equal(click.defaultPrevented, false);
-    context.VOID_PhotoSets.destroy();
-});
-
-test('strip controls progressively expose adjacent photos and restore the source DOM on destroy', () => {
-    const { context, root, set, window } = createStripControlFixture({ now: () => 1000 });
-    const frame = set.parentNode;
-    const controls = frame.children[0];
-    const previous = controls.querySelector('[data-void-photo-prev]');
-    const next = controls.querySelector('[data-void-photo-next]');
-
-    assert.equal(frame.getAttribute('data-void-photo-strip-frame'), '');
-    assert.equal(previous.hidden, true);
-    assert.equal(next.hidden, false);
-    assert.equal(previous.disabled, true);
-    assert.equal(next.disabled, false);
-
-    next.dispatch('click', preventableEvent({ target: next }));
-    assert.equal(set.scrollToCalls.length, 1);
-    assert.equal(set.scrollToCalls[0].behavior, 'smooth');
-    assert.ok(set.scrollLeft > 0);
-
-    set.dispatch('scroll');
+    document.activeElement = figures[2].link;
+    set.clientWidth = 350;
+    window.innerWidth = 390;
+    window.dispatch('resize');
+    assert.equal(window.animationFrames.size, 1);
     window.flushAnimationFrames();
-    assert.equal(previous.hidden, false);
-    assert.equal(previous.disabled, false);
 
-    set.scrollLeft = set.scrollWidth - set.clientWidth;
-    set.dispatch('scroll');
-    set.dispatch('scroll');
-    assert.equal(window.animationFrames.size, 1, 'scroll events coalesce into one rAF');
-    window.flushAnimationFrames();
-    assert.equal(next.hidden, true);
-    assert.equal(next.disabled, true);
+    assert.deepEqual(
+        Array.from(set.children, (row) => row.getAttribute('data-void-grid-cols')),
+        ['2', '2', '2']
+    );
+    assert.equal(document.activeElement, figures[2].link, 'relayout must preserve focus');
+    assert.equal(figures[2].link.focusCalls.at(-1).preventScroll, true);
 
     context.VOID_PhotoSets.destroy();
-    assert.equal(set.parentNode, root);
-    assert.equal(root.children.includes(frame), false);
-    assert.equal(previous.listenerCount('click'), 0);
-    assert.equal(next.listenerCount('click'), 0);
+    context.VOID_PhotoSets.destroy();
+    assert.deepEqual(set.children, figures.map((item) => item.figure));
+    assert.equal(window.listenerCount('resize'), 0);
 });
 
-test('PhotoSets shares one rAF-throttled resize listener, batches strip updates, and skips hydrated semantic figures', () => {
-    const { context, window } = loadVoid();
+test('unsized images inside a photo set hydrate asynchronously and flip grid to rows when tall portrait loads', () => {
+    const { context, figures, set, window } = createPhotoSetFixture([
+        { semantic: false, complete: false, naturalWidth: 0, naturalHeight: 0 },
+        { semantic: false, complete: false, naturalWidth: 0, naturalHeight: 0 },
+        { semantic: false, complete: false, naturalWidth: 0, naturalHeight: 0 }
+    ], {
+        containerWidth: 820,
+        viewportWidth: 1280,
+        initialLayout: 'grid'
+    });
+
+    assert.equal(set.getAttribute('data-void-photo-layout'), 'grid');
+
+    figures.forEach(({ image }) => {
+        image.complete = true;
+        image.naturalWidth = 1220;
+        image.naturalHeight = 2712;
+        image.dispatch('load');
+    });
+
+    assert.equal(window.animationFrames.size, 1, 'parallel image loads coalesce into one relayout frame');
+    window.flushAnimationFrames();
+
+    assert.equal(set.getAttribute('data-void-photo-layout'), 'rows');
+    assert.equal(set.hasAttribute('data-void-photo-grid'), false);
+    assert.equal(set.children.length, 1);
+    assert.equal(set.children[0].className, 'void-photo-row is-centered');
+
+    context.VOID_PhotoSets.destroy();
+});
+
+test('PhotoSets shares one ResizeObserver, skips unchanged widths and pre-hydrated semantic figures, and upgrades legacy strip DOM', () => {
+    const { context, resizeObservers, window } = loadVoid({ resizeObserver: true });
     const root = new FakeElement('main');
-    const firstSet = new FakeElement('div');
-    const secondSet = new FakeElement('div');
-    const figure = new FakeElement('figure');
-    const image = new FakeElement('img');
+    const legacySet = new FakeElement('div');
+    const items = [
+        { width: 1220, height: 2712, caption: '一' },
+        { width: 1220, height: 2712, caption: '二' },
+        { width: 1220, height: 2712, caption: '三' }
+    ];
     let applySizeCalls = 0;
 
-    firstSet.setAttribute('data-void-photo-layout', 'strip');
-    firstSet.clientWidth = 300;
-    firstSet.scrollWidth = 900;
-    secondSet.setAttribute('data-void-photo-layout', 'strip');
-    secondSet.clientWidth = 300;
-    secondSet.scrollWidth = 300;
-    root.appendChild(firstSet);
-    root.appendChild(secondSet);
-
-    figure.setAttribute('data-void-image-item', '');
-    figure.setAttribute('data-void-image-width', '800');
-    figure.setAttribute('data-void-image-height', '600');
-    figure.style.setProperty('--void-image-ratio', String(800 / 600));
-    image.setAttribute('data-void-image-content', '');
-    image.setAttribute('width', '800');
-    image.setAttribute('height', '600');
-    figure.appendChild(image);
-
-    root.querySelectorAll = (selector) => {
-        if (selector === 'figure[data-void-image-item]') return [figure];
-        if (selector === '[data-void-photo-set]') return [firstSet, secondSet];
-        return [];
-    };
+    legacySet.setAttribute('data-void-photo-set', '');
+    legacySet.setAttribute('data-void-photo-layout', 'strip');
+    legacySet.clientWidth = 820;
+    items.forEach((item) => {
+        const fig = new FakeElement('figure');
+        const img = new FakeElement('img');
+        const cap = new FakeElement('figcaption');
+        fig.setAttribute('data-void-image-item', '');
+        fig.setAttribute('data-void-image-width', String(item.width));
+        fig.setAttribute('data-void-image-height', String(item.height));
+        fig.style.setProperty('--void-image-ratio', String(item.width / item.height));
+        img.setAttribute('data-void-image-content', '');
+        img.setAttribute('width', String(item.width));
+        img.setAttribute('height', String(item.height));
+        cap.textContent = item.caption;
+        fig.appendChild(img);
+        fig.appendChild(cap);
+        legacySet.appendChild(fig);
+    });
+    root.appendChild(legacySet);
 
     const originalApply = context.VOID_Content.applyFigureSize;
     context.VOID_Content.applyFigureSize = (...args) => {
@@ -958,100 +1009,48 @@ test('PhotoSets shares one rAF-throttled resize listener, batches strip updates,
 
     context.VOID_PhotoSets.init(root);
     assert.equal(applySizeCalls, 0, 'pre-hydrated semantic figures must skip applyFigureSize');
-    assert.equal(window.listenerCount('resize'), 1, 'multiple strips must share one resize listener');
-    assert.equal(firstSet.parentNode.classList.contains('is-overflowing'), true);
-    assert.equal(secondSet.parentNode.classList.contains('is-overflowing'), false);
+    assert.equal(legacySet.getAttribute('data-void-photo-layout'), 'rows');
+    assert.equal(resizeObservers.length, 1);
+    assert.deepEqual(resizeObservers[0].observed, [legacySet]);
+    assert.equal(window.listenerCount('resize'), 0);
 
-    secondSet.scrollWidth = 700;
-    window.dispatch('resize');
-    window.dispatch('resize');
+    resizeObservers[0].trigger([{ target: legacySet, contentRect: { width: 820 } }]);
+    assert.equal(window.animationFrames.size, 0, 'unchanged width must not schedule relayout');
+
+    legacySet.clientWidth = 350;
+    window.innerWidth = 390;
+    resizeObservers[0].trigger([{ target: legacySet, contentRect: { width: 350 } }]);
     assert.equal(window.animationFrames.size, 1);
     window.flushAnimationFrames();
-    assert.equal(secondSet.parentNode.classList.contains('is-overflowing'), true);
+    assert.equal(legacySet.styleValues.get('--void-photo-gap'), '4px');
+    assert.equal(legacySet.children[0].className, 'void-photo-row');
 
-    window.dispatch('resize');
     context.VOID_PhotoSets.destroy();
-    assert.equal(window.listenerCount('resize'), 0);
+    assert.equal(resizeObservers[0].disconnected, true);
     assert.equal(window.animationFrames.size, 0);
 });
 
-test('strip controls use instant scrolling when reduced motion is enabled', () => {
-    const { context, set } = createStripControlFixture({ reducedMotion: true });
-    const controls = set.parentNode.children[0];
-    const next = controls.querySelector('[data-void-photo-next]');
+test('collapsed zero-width rows sets stay direct until ResizeObserver reveals non-zero width', () => {
+    const { context, resizeObservers, set, window } = createPhotoSetFixture([
+        { width: 1220, height: 2712, caption: '折叠图 1' },
+        { width: 1220, height: 2712, caption: '折叠图 2' }
+    ], {
+        containerWidth: 0,
+        viewportWidth: 1280,
+        resizeObserver: true
+    });
 
-    next.dispatch('click', preventableEvent({ target: next }));
-    assert.equal(set.scrollToCalls[0].behavior, 'auto');
-    context.VOID_PhotoSets.destroy();
-});
+    assert.equal(set.getAttribute('data-void-photo-layout'), 'rows');
+    assert.equal(set.children.length, 2);
+    assert.equal(set.children[0].tagName, 'FIGURE');
 
-test('pair and single photo sets do not receive strip controls', () => {
-    const { context } = loadVoid();
-    const root = new FakeElement('main');
-    const pair = new FakeElement('div');
-    pair.setAttribute('data-void-photo-layout', 'pair');
-    root.appendChild(pair);
-    root.querySelectorAll = (selector) => selector === '[data-void-photo-set]' ? [pair] : [];
-
-    context.VOID_PhotoSets.init(root);
-    assert.equal(pair.parentNode, root);
-    assert.equal(root.children.length, 1);
-    context.VOID_PhotoSets.destroy();
-});
-
-test('strip destroy releases active capture once and removes lifecycle listeners', () => {
-    const { context, set } = createStripFixture({ now: () => 1000 });
-    const lifecycleEvents = [
-        'pointerdown',
-        'pointermove',
-        'pointerup',
-        'pointercancel',
-        'pointerleave',
-        'lostpointercapture',
-        'click',
-        'focusin',
-        'dragstart'
-    ];
-    set.releasePointerCapture = function (pointerId) {
-        this.releasePointerCaptureCalls.push(pointerId);
-        assert.equal(this.listenerCount('lostpointercapture'), 1);
-        this.dispatch('lostpointercapture', { pointerId });
-    };
-
-    set.dispatch('pointerdown', { button: 0, clientX: 100, pointerId: 23, pointerType: 'mouse' });
-    set.dispatch('pointermove', preventableEvent({ clientX: 80, pointerId: 23 }));
-    assert.equal(set.classList.contains('is-dragging'), true);
+    set.clientWidth = 820;
+    resizeObservers[0].trigger([{ target: set, contentRect: { width: 820 } }]);
+    window.flushAnimationFrames();
+    assert.equal(set.children.length, 1);
+    assert.equal(set.children[0].className, 'void-photo-row is-centered');
 
     context.VOID_PhotoSets.destroy();
-    context.VOID_PhotoSets.destroy();
-    assert.deepEqual(set.releasePointerCaptureCalls, [23]);
-    assert.equal(set.classList.contains('is-dragging'), false);
-    lifecycleEvents.forEach((eventName) => assert.equal(set.listenerCount(eventName), 0));
-});
-
-test('keyboard focus scrolls an off-screen strip item into view', () => {
-    const { context } = loadVoid({ reducedMotion: true });
-    const root = new FakeElement('main');
-    const set = new FakeElement('div');
-    const figure = new FakeElement('figure');
-    const link = new FakeElement('a');
-    set.setAttribute('data-void-photo-layout', 'strip');
-    figure.setAttribute('data-void-image-item', '');
-    figure.offsetLeft = 420;
-    figure.offsetWidth = 160;
-    figure.rect = { left: 420, top: 0, width: 160, height: 260 };
-    set.rect = { left: 0, top: 0, width: 320, height: 300 };
-    link.setAttribute('data-void-image-zoom', '');
-    figure.appendChild(link);
-    set.appendChild(figure);
-    root.appendChild(set);
-    root.querySelectorAll = (selector) => selector === '[data-void-photo-set]' ? [set] : [];
-
-    context.VOID_PhotoSets.init(root);
-    set.dispatch('focusin', { target: link });
-    assert.equal(set.scrollToCalls.length, 1);
-    assert.equal(set.scrollToCalls[0].left, 280);
-    assert.equal(set.scrollToCalls[0].behavior, 'auto');
 });
 
 test('theme external-link parsing excludes generated image links', () => {
@@ -1073,68 +1072,30 @@ test('ordinary image styles preserve declared display dimensions and stable aspe
     assert.match(ordinaryImageRule[0], /aspect-ratio: var\(--void-image-ratio\);/);
 });
 
-test('photo-set styles keep pair ratios, native strip scrolling, and responsive row heights', () => {
+test('photo-set styles remove horizontal strips and implement adaptive rows and grid collage', () => {
     const styles = fs.readFileSync(path.resolve(__dirname, '../../assets/parts/_article.scss'), 'utf8');
     const photoSetsSource = readVoidModule('photo-sets');
-
-    assert.match(styles, /gap: 8px;/);
-    assert.match(styles, /--void-photo-gap: 6px;/);
-    assert.match(styles, /--void-photo-gap: 4px;/);
-    assert.match(styles, /\.void-photo-strip-frame/);
-    assert.doesNotMatch(styles, /data-void-photo-position/);
-    assert.match(styles, /flex: var\(--void-image-ratio, 1\.3333\) 1 0;/);
-    assert.match(styles, /min-width: 0;/);
-    assert.match(styles, /overflow-x: auto;/);
-    assert.match(styles, /scroll-snap-type: x mandatory;/);
-    assert.match(styles, /scroll-snap-align: start;/);
-    assert.match(styles, /scroll-snap-stop: normal;/);
-    assert.doesNotMatch(photoSetsSource, /addEventListener\(['"](?:wheel|mousewheel)/);
-    assert.match(styles, /\.void-photo-strip-control[\s\S]*width: 44px;[\s\S]*height: 44px;/);
-    assert.match(styles, /\.void-photo-strip-control[\s\S]*border-radius: 50%;/);
-    assert.match(styles, /&::before \{[\s\S]*inset: 4px;[\s\S]*backdrop-filter: blur\(4px\);/);
-    assert.match(styles, /\.voidicon-left,[\s\S]*\.voidicon-right \{[\s\S]*color: #fff;[\s\S]*font-style: normal;/);
-    assert.match(styles, /\.void-photo-strip-control[\s\S]*box-shadow: none;/);
-    assert.match(
-        styles,
-        /&\[data-void-photo-layout="strip"\][\s\S]*&:focus-visible[\s\S]*outline-offset: -2px;/
-    );
-    assert.match(
-        styles,
-        /&\[data-void-photo-layout="strip"\][\s\S]*\[data-void-image-zoom\]:focus-visible[\s\S]*outline-offset: -3px;/
-    );
-    assert.match(
-        styles,
-        /figure \{\s+flex: 0 0 auto;\s+(?:\/\/[^\n]+\s+)?width: min-content;/
-    );
-    assert.doesNotMatch(
-        styles,
-        /figure \{\s+flex: 0 0 auto;\s+(?:\/\/[^\n]+\s+)?width: fit-content;/
-    );
-    assert.match(styles, /width: 0;\s+min-width: 100%;\s+max-width: none;/);
-    assert.doesNotMatch(styles, /width: max-content;/);
-    assert.match(styles, /--void-photo-row-height: 480px;/);
-    assert.match(styles, /--void-photo-row-height: 400px;/);
-    assert.match(styles, /--void-photo-row-height: 260px;/);
-    assert.match(
-        fs.readFileSync(path.resolve(__dirname, '../../assets/parts/_image-experience.scss'), 'utf8'),
-        /\.void-image-link\[data-void-image-zoom\][\s\S]*&:focus-visible[\s\S]*outline: 2px solid \$highlightColor;/
-    );
-});
-
-test('large photo-set width remains limited to single and pair layouts', () => {
-    const styles = fs.readFileSync(path.resolve(__dirname, '../../assets/parts/_article.scss'), 'utf8');
     const compiled = sass.compile(path.resolve(__dirname, '../../assets/VOID.scss'), {
         loadPaths: [path.resolve(__dirname, '../../assets')],
         style: 'expanded'
     }).css;
 
+    assert.doesNotMatch(styles, /void-photo-strip|data-void-photo-layout="strip"|data-void-photo-layout="pair"|scroll-snap-type:\s*x|overflow-x:\s*auto/);
+    assert.doesNotMatch(styles, /calc\(100% \+ 40px\);\s*\n\s*margin-left:\s*-20px;/);
+    assert.doesNotMatch(photoSetsSource, /pointerdown|setPointerCapture|addEventListener\(['"](?:wheel|mousewheel|scroll)/);
+
+    assert.match(styles, /&\[data-void-photo-layout="rows"\][\s\S]*\.void-photo-row[\s\S]*object-fit: contain;/);
+    assert.match(styles, /&\[data-void-photo-layout="grid"\][\s\S]*object-fit: cover;/);
+    assert.match(styles, /&\[data-void-photo-layout="rows"\][\s\S]*\[data-void-image-zoom\]:focus-visible[\s\S]*outline-offset: -3px;/);
+    assert.match(styles, /&\[data-void-photo-layout="grid"\][\s\S]*\[data-void-image-zoom\]:focus-visible[\s\S]*outline-offset: -3px;/);
+    assert.match(styles, /&\[data-void-photo-grid="3-left"\][\s\S]*&\[data-void-photo-grid="3-right"\][\s\S]*&\[data-void-photo-grid="3-top"\][\s\S]*&\[data-void-photo-grid="3-cols"\]/);
+    assert.match(styles, /&\[data-void-photo-grid="multi"\][\s\S]*\.void-photo-grid-row/);
+    assert.match(styles, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transform: none;/);
+    assert.match(compiled, /article \.photos\.large[\s\S]*width:\s*1024px;/);
+    assert.match(compiled, /\.sidebar-show article \.photos[\s\S]*width:\s*100%\s*!important;/);
     assert.match(
-        styles,
-        /&\.large\s*\{[\s\S]*?&\[data-void-photo-layout="strip"\][\s\S]*?width: 100%;[\s\S]*?margin-left: 0;/
-    );
-    assert.match(
-        compiled,
-        /article \.photos\.large\[data-void-photo-layout=strip\] \{\s+width: 100%;\s+margin-left: 0;\s+\}/
+        fs.readFileSync(path.resolve(__dirname, '../../assets/parts/_image-experience.scss'), 'utf8'),
+        /\.void-image-link\[data-void-image-zoom\][\s\S]*&:focus-visible[\s\S]*outline: 2px solid \$highlightColor;/
     );
 });
 

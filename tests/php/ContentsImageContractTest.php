@@ -253,34 +253,81 @@ assertImageContains(
 );
 assertImageNotContains('tabindex=', $singleSet, '单图不伪装成可滚动区域');
 
-$twoFigures = $oneFigure . Contents::parseImages('<img src="/two.jpg#vwid=600&vhei=900" alt="二张">');
-$pairSet = Contents::parsePhotoSet('[photos]' . $twoFigures . '[/photos]');
-assertImageContains('data-void-photo-count="2" data-void-photo-layout="pair"', $pairSet, '双图自动分类为 pair');
-assertImageNotContains('data-void-photo-position=', $pairSet, '双图不显示横带序号');
+$twoCaptionedFigures = $oneFigure . Contents::parseImages('<img src="/two.jpg#vwid=600&vhei=900" alt="二张">');
+$captionedRowsSet = Contents::parsePhotoSet('[photos]' . $twoCaptionedFigures . '[/photos]');
+assertImageContains('data-void-photo-count="2" data-void-photo-layout="rows"', $captionedRowsSet, '含图注的多图集自动分类为 rows');
+assertImageNotContains('data-void-photo-grid=', $captionedRowsSet, 'rows 布局不附加网格变体属性');
+assertImageNotContains('tabindex=', $captionedRowsSet, '图集容器不再伪装成横向滚动区域');
+assertImageNotContains('role="region"', $captionedRowsSet, '图集容器不再输出横向图片集 region 语义');
 
-$threeFigures = $twoFigures . Contents::parseImages('<img src="/three.jpg#vwid=1600&vhei=900" alt="三张">');
-$stripSet = Contents::parsePhotoSet('[photos]' . $threeFigures . '[/photos]');
-assertImageContains('data-void-photo-count="3" data-void-photo-layout="strip"', $stripSet, '三张及以上自动分类为 strip');
-assertImageContains('tabindex="0" role="region" aria-label="横向图片集，共 3 张"', $stripSet, '横带容器可聚焦并提供总数标签');
-assertImageNotContains('data-void-photo-position=', $stripSet, '横带不再输出可见序号');
-assertImageNotContains('data-void-photo-index=', $stripSet, '横带不再输出图片序号属性');
+$threePlainFigures = Contents::parseImages(
+    '<img src="/p1.jpg#vwid=900&vhei=1200" alt="">'
+    . '<img src="/p2.jpg#vwid=1600&vhei=900" alt="">'
+    . '<img src="/p3.jpg#vwid=1200&vhei=900" alt="">'
+);
+$gridThreeLeft = Contents::parsePhotoSet('[photos]' . $threePlainFigures . '[/photos]');
+assertImageContains('data-void-photo-count="3" data-void-photo-layout="grid"', $gridThreeLeft, '无图注常规比例多图分类为 grid');
+assertImageContains('data-void-photo-grid="3-left"', $gridThreeLeft, '首图竖屏后两图横屏时预标为 3-left');
+
+$threeWideFirst = Contents::parseImages(
+    '<img src="/w1.jpg#vwid=1920&vhei=1080" alt="">'
+    . '<img src="/w2.jpg#vwid=1200&vhei=900" alt="">'
+    . '<img src="/w3.jpg#vwid=1200&vhei=900" alt="">'
+);
+$gridThreeTop = Contents::parsePhotoSet('[photos]' . $threeWideFirst . '[/photos]');
+assertImageContains('data-void-photo-grid="3-top"', $gridThreeTop, '首图宽屏时预标为 3-top');
+
+$threeRightFirst = Contents::parseImages(
+    '<img src="/r1.jpg#vwid=1200&vhei=900" alt="">'
+    . '<img src="/r2.jpg#vwid=1200&vhei=900" alt="">'
+    . '<img src="/r3.jpg#vwid=900&vhei=1200" alt="">'
+);
+$gridThreeRight = Contents::parsePhotoSet('[photos]' . $threeRightFirst . '[/photos]');
+assertImageContains('data-void-photo-grid="3-right"', $gridThreeRight, '末图竖屏前两图横屏时预标为 3-right');
+
+$threePortraits = Contents::parseImages(
+    '<img src="/v1.jpg#vwid=900&vhei=1200" alt="">'
+    . '<img src="/v2.jpg#vwid=900&vhei=1200" alt="">'
+    . '<img src="/v3.jpg#vwid=900&vhei=1200" alt="">'
+);
+$gridThreeCols = Contents::parsePhotoSet('[photos]' . $threePortraits . '[/photos]');
+assertImageContains('data-void-photo-grid="3-cols"', $gridThreeCols, '三张常规竖图预标为 3-cols');
+
+$tallScreenshots = Contents::parseImages(
+    '<img src="/shot1.jpg#vwid=1220&vhei=2712" alt="">'
+    . '<img src="/shot2.jpg#vwid=1220&vhei=2712" alt="">'
+    . '<img src="/shot3.jpg#vwid=1220&vhei=2712" alt="">'
+);
+$tallRowsSet = Contents::parsePhotoSet('[photos]' . $tallScreenshots . '[/photos]');
+assertImageContains('data-void-photo-count="3" data-void-photo-layout="rows"', $tallRowsSet, '无图注但含长竖屏截图的图集自动分类为 rows');
+
+$GLOBALS['VOIDSetting']['parseFigcaption'] = false;
+$plainWithAlt = Contents::parseImages(
+    '<img src="/a1.jpg#vwid=1600&vhei=900" alt="隐藏图题">'
+    . '<img src="/a2.jpg#vwid=1600&vhei=900" alt="隐藏图题二">'
+);
+$captionOffGrid = Contents::parsePhotoSet('[photos]' . $plainWithAlt . '[/photos]');
+assertImageContains('data-void-photo-layout="grid"', $captionOffGrid, '关闭 parseFigcaption 后常规配图进入 grid');
+assertImageContains('data-void-photo-grid="2-wide"', $captionOffGrid, '双宽屏配图预标为 2-wide');
+resetImageSettings();
+$GLOBALS['VOIDSetting']['lazyload'] = true;
 
 $nearMatchFigures = $oneFigure
     . '<figure data-void-image-item-extra><img src="/extra.jpg"></figure>'
     . '<figure title="data-void-image-item"><img src="/title.jpg"></figure>';
 $nearMatchSet = Contents::parsePhotoSet('[photos]' . $nearMatchFigures . '[/photos]');
 assertImageContains('data-void-photo-count="1" data-void-photo-layout="single"', $nearMatchSet, '图片计数只识别精确语义属性');
-assertImageNotContains('data-void-photo-position=', $nearMatchSet, '相似属性名和值不触发横带序号');
 
 $GLOBALS['VOIDSetting']['largePhotoSet'] = true;
-$largePair = Contents::parsePhotoSet('[photos]' . $twoFigures . '[/photos]');
-assertImageContains('<div class="photos large"', $largePair, 'largePhotoSet 继续控制桌面加宽 class');
+$largeSet = Contents::parsePhotoSet('[photos]' . $twoCaptionedFigures . '[/photos]');
+assertImageContains('<div class="photos large"', $largeSet, 'largePhotoSet 继续控制桌面加宽 class');
 
 $GLOBALS['VOIDSetting']['largePhotoSet'] = false;
-$multipleSets = Contents::parsePhotoSet('[photos]' . $oneFigure . '[/photos][photos mode="story"]' . $threeFigures . '[/photos]');
+$multipleSets = Contents::parsePhotoSet('[photos]' . $oneFigure . '[/photos][photos mode="story"]' . $threePlainFigures . '[/photos]');
 assertImageSame(2, substr_count($multipleSets, 'data-void-photo-set'), '多个 photos shortcode 保持彼此隔离');
 assertImageContains('data-void-photo-layout="single"', $multipleSets, '多个 photos 中保留单图分类');
-assertImageContains('data-void-photo-layout="strip"', $multipleSets, '多个 photos 中保留横带分类');
+assertImageContains('data-void-photo-layout="grid"', $multipleSets, '多个 photos 中保留网格分类');
+assertImageNotContains('data-void-photo-layout="strip"', $multipleSets, '不再输出退役的 strip 布局');
 
 resetImageSettings();
 $feedSource = '[photos]<img src="/feed-one.jpg#vwid=640&vhei=480" alt="Feed 一"><img src="/feed-two.jpg#vwid=800&vhei=600" alt="Feed 二">[/photos]';

@@ -3,15 +3,395 @@ var VOID_PhotoSets = {
     generation: 0,
     imageBindings: [],
     setBindings: [],
+    setByFigure: null,
+    resizeObserver: null,
     resizeHandler: null,
-    resizeRaf: null,
-    dragThreshold: 6,
+    layoutRaf: null,
+    rafUsesTimeout: false,
+    pendingRelayoutAll: false,
+    pendingSets: [],
+    tallPortraitRatioThreshold: 0.65,
+    defaultRatio: 4 / 3,
 
-    classifyLayout: function (count) {
-        if (count === 2) {
-            return 'pair';
+    hasCaption: function (figures) {
+        var index;
+        var caption;
+        var text;
+
+        if (!figures || !figures.length) {
+            return false;
         }
-        return count >= 3 ? 'strip' : 'single';
+
+        for (index = 0; index < figures.length; index++) {
+            caption = figures[index].querySelector('figcaption');
+            if (!caption) {
+                continue;
+            }
+            text = (caption.textContent || '').trim();
+            if (text !== '' || caption.querySelector('img')) {
+                return true;
+            }
+        }
+
+        return false;
+    },
+
+    classifyLayout: function (count, options) {
+        var opts = options || {};
+
+        if (!(count > 1)) {
+            return 'single';
+        }
+        if (opts.hasCaptions || opts.hasTallPortrait) {
+            return 'rows';
+        }
+        return 'grid';
+    },
+
+    classifyGridVariant: function (ratios) {
+        var count = ratios ? ratios.length : 0;
+        var r0;
+        var r1;
+        var r2;
+        var index;
+        var allPortrait;
+
+        if (count === 2) {
+            r0 = ratios[0];
+            r1 = ratios[1];
+            if (r0 < 0.95 && r1 < 0.95) {
+                return '2-portrait';
+            }
+            if (r0 >= 1.45 && r1 >= 1.45) {
+                return '2-wide';
+            }
+            return '2';
+        }
+
+        if (count === 3) {
+            r0 = ratios[0];
+            r1 = ratios[1];
+            r2 = ratios[2];
+            if (r0 < 0.95 && r1 < 0.95 && r2 < 0.95) {
+                return '3-cols';
+            }
+            if (r0 < 0.95 && r1 >= 0.95 && r2 >= 0.95) {
+                return '3-left';
+            }
+            if (r2 < 0.95 && r0 >= 0.95 && r1 >= 0.95) {
+                return '3-right';
+            }
+            if (r0 >= 1.1 || (r0 >= 0.95 && r1 < 0.95 && r2 < 0.95)) {
+                return '3-top';
+            }
+            return '3-left';
+        }
+
+        if (count === 4) {
+            allPortrait = true;
+            for (index = 0; index < count; index++) {
+                if (ratios[index] >= 0.95) {
+                    allPortrait = false;
+                    break;
+                }
+            }
+            return allPortrait ? '4-portrait' : '4';
+        }
+
+        return 'multi';
+    },
+
+    getGridRowPartition: function (count, isMobile) {
+        var rows;
+        var remaining;
+        var take;
+
+        if (count === 5) {
+            return [2, 3];
+        }
+        if (count === 6) {
+            return isMobile ? [2, 2, 2] : [3, 3];
+        }
+        if (count === 7) {
+            return isMobile ? [2, 3, 2] : [3, 4];
+        }
+        if (count === 8) {
+            return isMobile ? [2, 3, 3] : [4, 4];
+        }
+        if (count === 9) {
+            return [3, 3, 3];
+        }
+
+        rows = [];
+        remaining = count;
+        while (remaining > 0) {
+            if (remaining === 4) {
+                rows.push(2, 2);
+                break;
+            }
+            take = Math.min(3, remaining);
+            rows.push(take);
+            remaining -= take;
+        }
+        return rows;
+    },
+
+    isMobileViewport: function (containerWidth, viewportWidth) {
+        var width = parseFloat(containerWidth);
+        var vpWidth = parseFloat(viewportWidth);
+
+        if (vpWidth > 0 && isFinite(vpWidth) && vpWidth <= 600) {
+            return true;
+        }
+        return width > 0 && isFinite(width) && width <= 560;
+    },
+
+    getRowsOptions: function (containerWidth, viewportWidth) {
+        var width = parseFloat(containerWidth);
+
+        if (this.isMobileViewport(width, viewportWidth)) {
+            return {
+                gap: 4,
+                targetH: 235,
+                maxRowH: 340,
+                maxSingleH: 420,
+                minItemW: 104,
+                minItemRatio: 0.78,
+                maxPerRow: 3
+            };
+        }
+        if (width > 0 && width <= 760) {
+            return {
+                gap: 6,
+                targetH: 320,
+                maxRowH: 440,
+                maxSingleH: 520,
+                minItemW: 132,
+                maxPerRow: 4
+            };
+        }
+        if (width > 960) {
+            return {
+                gap: 6,
+                targetH: 370,
+                maxRowH: 480,
+                maxSingleH: 580,
+                minItemW: 150,
+                maxPerRow: 5
+            };
+        }
+        return {
+            gap: 6,
+            targetH: 350,
+            maxRowH: 460,
+            maxSingleH: 540,
+            minItemW: 138,
+            maxPerRow: 5
+        };
+    },
+
+    computeJustifiedRows: function (ratios, containerWidth, options) {
+        var n = ratios ? ratios.length : 0;
+        var width = parseFloat(containerWidth);
+        var opts = options || {};
+        var gap = parseFloat(opts.gap);
+        var targetH = parseFloat(opts.targetH);
+        var maxRowH = parseFloat(opts.maxRowH);
+        var maxSingleH = parseFloat(opts.maxSingleH);
+        var minItemW = parseFloat(opts.minItemW);
+        var minItemRatio = parseFloat(opts.minItemRatio);
+        var maxPerRow = parseInt(opts.maxPerRow, 10);
+        var normalized = [];
+        var dp;
+        var parent;
+        var index;
+        var end;
+        var sumR;
+        var count;
+        var availW;
+        var rawH;
+        var rowCap;
+        var clampedH;
+        var narrowest;
+        var k;
+        var cost;
+        var fillRatio;
+        var relDiff;
+        var ranges;
+        var current;
+        var rows;
+        var start;
+        var sliceEnd;
+        var rSlice;
+        var isCapped;
+        var finalH;
+        var widths;
+        var used;
+        var itemW;
+
+        if (!n || !(width > 0 && isFinite(width))) {
+            return [];
+        }
+        if (!(gap >= 0 && isFinite(gap))) {
+            gap = 6;
+        }
+        if (!(targetH > 0 && isFinite(targetH))) {
+            targetH = 350;
+        }
+        if (!(maxRowH > 0 && isFinite(maxRowH))) {
+            maxRowH = 460;
+        }
+        if (!(maxSingleH > 0 && isFinite(maxSingleH))) {
+            maxSingleH = 540;
+        }
+        if (!(minItemW > 0 && isFinite(minItemW))) {
+            minItemW = 138;
+        }
+        if (!(minItemRatio > 0 && isFinite(minItemRatio))) {
+            minItemRatio = 0.72;
+        }
+        if (!(maxPerRow > 0 && isFinite(maxPerRow))) {
+            maxPerRow = 5;
+        }
+
+        for (index = 0; index < n; index++) {
+            var r = parseFloat(ratios[index]);
+            normalized.push(r > 0 && isFinite(r) ? r : this.defaultRatio);
+        }
+
+        if (n === 1) {
+            finalH = Math.min(maxSingleH, width / normalized[0]);
+            itemW = Math.min(width, finalH * normalized[0]);
+            return [{
+                start: 0,
+                end: 1,
+                count: 1,
+                widths: [itemW],
+                height: itemW / normalized[0],
+                centered: itemW < width - 2
+            }];
+        }
+
+        dp = new Array(n + 1);
+        parent = new Array(n + 1);
+        for (index = 0; index <= n; index++) {
+            dp[index] = Infinity;
+            parent[index] = -1;
+        }
+        dp[0] = 0;
+
+        for (index = 0; index < n; index++) {
+            if (!isFinite(dp[index])) {
+                continue;
+            }
+            sumR = 0;
+            for (end = index + 1; end <= Math.min(n, index + maxPerRow); end++) {
+                sumR += normalized[end - 1];
+                count = end - index;
+                availW = Math.max(1, width - gap * (count - 1));
+                rawH = availW / sumR;
+                rowCap = count === 1 ? maxSingleH : maxRowH;
+                clampedH = Math.min(rawH, rowCap);
+
+                narrowest = Infinity;
+                for (k = index; k < end; k++) {
+                    narrowest = Math.min(narrowest, normalized[k] * clampedH);
+                }
+
+                if (count > 1 && narrowest < minItemW * minItemRatio) {
+                    continue;
+                }
+
+                cost = 0;
+                if (rawH > rowCap) {
+                    fillRatio = (sumR * rowCap + gap * (count - 1)) / width;
+                    cost += Math.pow(Math.max(0, 1 - fillRatio), 2) * 3.5;
+                    // Prefer keeping any incomplete centered row at the end rather than above a full row.
+                    cost += (n - end) * 0.02;
+                } else {
+                    relDiff = Math.log(rawH / targetH);
+                    cost += relDiff * relDiff * 4.0;
+                }
+
+                if (count === 1 && n > 1) {
+                    cost += normalized[index] < 1.15 ? 7.5 : 2.5;
+                }
+                if (narrowest < minItemW) {
+                    cost += Math.pow((minItemW - narrowest) / minItemW, 2) * 4.0;
+                }
+
+                if (dp[index] + cost <= dp[end] + 1e-9) {
+                    dp[end] = dp[index] + cost;
+                    parent[end] = index;
+                }
+            }
+        }
+
+        if (parent[n] === -1) {
+            availW = Math.max(1, width - gap * (n - 1));
+            sumR = 0;
+            for (index = 0; index < n; index++) {
+                sumR += normalized[index];
+            }
+            rawH = availW / sumR;
+            isCapped = rawH > maxRowH;
+            finalH = isCapped ? maxRowH : rawH;
+            widths = [];
+            for (index = 0; index < n; index++) {
+                widths.push(normalized[index] * finalH);
+            }
+            return [{
+                start: 0,
+                end: n,
+                count: n,
+                widths: widths,
+                height: finalH,
+                centered: isCapped
+            }];
+        }
+
+        ranges = [];
+        for (current = n; current > 0; current = parent[current]) {
+            ranges.push([parent[current], current]);
+        }
+        ranges.reverse();
+
+        rows = [];
+        for (index = 0; index < ranges.length; index++) {
+            start = ranges[index][0];
+            sliceEnd = ranges[index][1];
+            rSlice = normalized.slice(start, sliceEnd);
+            count = rSlice.length;
+            availW = Math.max(1, width - gap * (count - 1));
+            sumR = 0;
+            for (k = 0; k < count; k++) {
+                sumR += rSlice[k];
+            }
+            rawH = availW / sumR;
+            rowCap = count === 1 ? maxSingleH : maxRowH;
+            isCapped = rawH > rowCap;
+            finalH = isCapped ? rowCap : rawH;
+            widths = [];
+            used = 0;
+            for (k = 0; k < count; k++) {
+                itemW = rSlice[k] * finalH;
+                if (!isCapped && k === count - 1) {
+                    itemW = Math.max(1, availW - used);
+                }
+                widths.push(itemW);
+                used += itemW;
+            }
+            rows.push({
+                start: start,
+                end: sliceEnd,
+                count: count,
+                widths: widths,
+                height: finalH,
+                centered: isCapped
+            });
+        }
+
+        return rows;
     },
 
     resolveDimensions: function (figure, image) {
@@ -30,6 +410,45 @@ var VOID_PhotoSets = {
             };
         }
 
+        return null;
+    },
+
+    getFigureRatio: function (figure) {
+        var image = VOID_Content.getFigureImage(figure);
+        var dimensions = this.resolveDimensions(figure, image);
+
+        if (dimensions && dimensions.width > 0 && dimensions.height > 0) {
+            return {
+                ratio: dimensions.width / dimensions.height,
+                known: true
+            };
+        }
+
+        return {
+            ratio: this.defaultRatio,
+            known: false
+        };
+    },
+
+    findSetRecordForFigure: function (figure) {
+        var setElement;
+        var index;
+
+        if (!figure) {
+            return null;
+        }
+        if (this.setByFigure && typeof this.setByFigure.get === 'function') {
+            return this.setByFigure.get(figure) || null;
+        }
+        setElement = figure.closest ? figure.closest('[data-void-photo-set]') : null;
+        if (!setElement) {
+            return null;
+        }
+        for (index = 0; index < this.setBindings.length; index++) {
+            if (this.setBindings[index].set === setElement) {
+                return this.setBindings[index];
+            }
+        }
         return null;
     },
 
@@ -60,6 +479,7 @@ var VOID_PhotoSets = {
             image: image,
             onLoad: function () {
                 var naturalDimensions;
+                var setRecord;
 
                 if (generation !== self.generation || !self.root) {
                     return;
@@ -72,6 +492,10 @@ var VOID_PhotoSets = {
                 if (naturalDimensions) {
                     VOID_Content.applyFigureSize(figure, naturalDimensions.width, naturalDimensions.height);
                     image.removeEventListener('load', binding.onLoad);
+                    setRecord = self.findSetRecordForFigure(figure);
+                    if (setRecord) {
+                        self.scheduleLayout(setRecord);
+                    }
                 }
             }
         };
@@ -80,453 +504,466 @@ var VOID_PhotoSets = {
         this.imageBindings.push(binding);
     },
 
-    closestImageItem: function (target, set) {
-        var item = target && target.closest ? target.closest('[data-void-image-item]') : null;
-        return item && item !== set && set.contains(item) ? item : null;
-    },
+    stripEmptyWhitespaceTextNodes: function (container) {
+        var child = container.firstChild;
+        var next;
 
-    closestImageLink: function (target, set) {
-        var link = target && target.closest ? target.closest('[data-void-image-zoom]') : null;
-        return link && link !== set && set.contains(link) ? link : null;
-    },
-
-    ensureItemVisible: function (set, item) {
-        var setRect = set.getBoundingClientRect();
-        var itemRect = item.getBoundingClientRect();
-        var nextLeft = null;
-        var behavior = VOID_Util.prefersReducedMotion() ? 'auto' : 'smooth';
-
-        if (itemRect.left < setRect.left) {
-            nextLeft = Math.max(0, set.scrollLeft - (setRect.left - itemRect.left) - 20);
-        } else if (itemRect.right > setRect.right) {
-            nextLeft = Math.max(0, set.scrollLeft + itemRect.right - setRect.right + 20);
+        while (child) {
+            next = child.nextSibling;
+            if (child.nodeType === 3 && !String(child.nodeValue || '').trim()) {
+                container.removeChild(child);
+            }
+            child = next;
         }
+    },
 
-        if (null === nextLeft) {
+    unwrapSetWrappers: function (record) {
+        var set = record.set;
+        var wrappers = record.wrappers;
+        var index;
+        var wrapper;
+
+        if (!wrappers || !wrappers.length) {
             return;
         }
 
-        if (typeof set.scrollTo === 'function') {
-            try {
-                set.scrollTo({ left: nextLeft, behavior: behavior });
-                return;
-            } catch (error) {
-                // Older engines only accept numeric scroll coordinates.
-            }
-        }
-        set.scrollLeft = nextLeft;
-    },
-
-    getScrollPadding: function (set) {
-        var style = window.getComputedStyle(set);
-        var padding = style ? parseFloat(style.paddingLeft) : NaN;
-
-        return padding >= 0 && isFinite(padding) ? padding : 20;
-    },
-
-    createStripControls: function (set) {
-        var parent = set && set.parentNode;
-        var frame;
-        var controls;
-        var previousButton;
-        var nextButton;
-        var createButton = function (className, attribute, label, iconClass) {
-            var button = document.createElement('button');
-            var icon = document.createElement('i');
-
-            button.className = 'void-photo-strip-control ' + className;
-            button.setAttribute('type', 'button');
-            button.setAttribute(attribute, '');
-            button.setAttribute('aria-label', label);
-            icon.className = iconClass;
-            icon.setAttribute('aria-hidden', 'true');
-            button.appendChild(icon);
-            return button;
-        };
-
-        if (!parent) {
-            return null;
-        }
-
-        frame = document.createElement('div');
-        frame.className = 'void-photo-strip-frame';
-        frame.setAttribute('data-void-photo-strip-frame', '');
-        controls = document.createElement('div');
-        controls.className = 'void-photo-strip-controls';
-        previousButton = createButton(
-            'void-photo-strip-control--prev',
-            'data-void-photo-prev',
-            '滚动到上一张图片',
-            'voidicon-left'
-        );
-        nextButton = createButton(
-            'void-photo-strip-control--next',
-            'data-void-photo-next',
-            '滚动到下一张图片',
-            'voidicon-right'
-        );
-
-        parent.insertBefore(frame, set);
-        frame.appendChild(controls);
-        controls.appendChild(previousButton);
-        controls.appendChild(nextButton);
-        frame.appendChild(set);
-
-        return {
-            controls: controls,
-            frame: frame,
-            nextButton: nextButton,
-            previousButton: previousButton
-        };
-    },
-
-    updateStripControls: function (records) {
-        var list = Array.isArray(records) ? records : (records ? [records] : []);
-        var updates = [];
-        var index;
-        var record;
-        var set;
-        var maxScroll;
-        var scrollLeft;
-        var hasOverflow;
-        var hidePrev;
-        var hideNext;
-        var stateKey;
-
-        for (index = 0; index < list.length; index++) {
-            record = list[index];
-            set = record && record.set;
-            if (!set || !record.previousButton || !record.nextButton) {
+        for (index = 0; index < wrappers.length; index++) {
+            wrapper = wrappers[index];
+            if (wrapper.parentNode !== set) {
                 continue;
             }
-            maxScroll = Math.max(0, (parseFloat(set.scrollWidth) || 0) - (parseFloat(set.clientWidth) || 0));
-            scrollLeft = Math.max(0, parseFloat(set.scrollLeft) || 0);
-            hasOverflow = maxScroll > 1;
-            hidePrev = !hasOverflow || scrollLeft <= 1;
-            hideNext = !hasOverflow || scrollLeft >= maxScroll - 1;
-            stateKey = (hasOverflow ? 4 : 0) | (hidePrev ? 2 : 0) | (hideNext ? 1 : 0);
-            if (record.lastStateKey !== stateKey) {
-                updates.push({
-                    record: record,
-                    hasOverflow: hasOverflow,
-                    hidePrev: hidePrev,
-                    hideNext: hideNext,
-                    stateKey: stateKey
-                });
+            while (wrapper.firstChild) {
+                set.insertBefore(wrapper.firstChild, wrapper);
             }
+            set.removeChild(wrapper);
         }
 
-        for (index = 0; index < updates.length; index++) {
-            record = updates[index].record;
-            record.lastStateKey = updates[index].stateKey;
-            record.previousButton.hidden = updates[index].hidePrev;
-            record.previousButton.disabled = updates[index].hidePrev;
-            record.nextButton.hidden = updates[index].hideNext;
-            record.nextButton.disabled = updates[index].hideNext;
-            record.frame.classList[updates[index].hasOverflow ? 'add' : 'remove']('is-overflowing');
+        record.wrappers = [];
+    },
+
+    clearItemSizing: function (figures) {
+        var index;
+
+        for (index = 0; index < figures.length; index++) {
+            if (figures[index].style && typeof figures[index].style.removeProperty === 'function') {
+                figures[index].style.removeProperty('--void-photo-item-width');
+            }
         }
     },
 
-    scheduleStripUpdate: function (record) {
-        var self = this;
-        var generation = this.generation;
+    createContainerNode: function () {
+        if (typeof document.createDocumentFragment === 'function') {
+            return document.createDocumentFragment();
+        }
+        return null;
+    },
 
-        if (!record || record.updateRaf !== null) {
+    getViewportWidth: function () {
+        return window.innerWidth
+            || (document.documentElement && document.documentElement.clientWidth)
+            || 0;
+    },
+
+    getSetWidth: function (set) {
+        var width;
+        var rect;
+
+        if (!set) {
+            return 0;
+        }
+        if (typeof set.clientWidth === 'number' && isFinite(set.clientWidth)) {
+            return Math.max(0, set.clientWidth);
+        }
+        width = parseFloat(set.clientWidth);
+        if (width >= 0 && isFinite(width)) {
+            return width;
+        }
+        if (typeof set.getBoundingClientRect === 'function') {
+            rect = set.getBoundingClientRect();
+            if (rect && rect.width > 0 && isFinite(rect.width)) {
+                return rect.width;
+            }
+        }
+        return 0;
+    },
+
+    applyRowsDom: function (record, rows, gap) {
+        var set = record.set;
+        var figures = record.figures;
+        var rowBreaks = [];
+        var breakKey;
+        var index;
+        var itemIndex;
+        var row;
+        var rowEl;
+        var figure;
+        var activeElement;
+        var restoreFocus;
+        var fragment;
+        var newWrappers;
+        var cursor = 0;
+
+        set.setAttribute('data-void-photo-layout', 'rows');
+        set.removeAttribute('data-void-photo-grid');
+        set.style.setProperty('--void-photo-gap', gap + 'px');
+
+        for (index = 0; index < rows.length; index++) {
+            row = rows[index];
+            rowBreaks.push(row.count + (row.centered ? 'c' : 'j'));
+        }
+        breakKey = rowBreaks.join('|');
+
+        if (record.mode === 'rows'
+            && record.rowBreaks === breakKey
+            && record.wrappers.length === rows.length) {
+            for (index = 0; index < rows.length; index++) {
+                row = rows[index];
+                rowEl = record.wrappers[index];
+                rowEl.className = 'void-photo-row' + (row.centered ? ' is-centered' : '');
+                for (itemIndex = 0; itemIndex < row.widths.length; itemIndex++) {
+                    figure = figures[cursor++];
+                    if (row.centered) {
+                        figure.style.setProperty('--void-photo-item-width', row.widths[itemIndex].toFixed(2) + 'px');
+                    } else {
+                        figure.style.removeProperty('--void-photo-item-width');
+                    }
+                }
+            }
             return;
         }
-        record.updateRaf = window.requestAnimationFrame(function () {
-            record.updateRaf = null;
-            if (generation === self.generation) {
-                self.updateStripControls(record);
+
+        activeElement = document.activeElement;
+        restoreFocus = activeElement && set.contains(activeElement);
+
+        this.unwrapSetWrappers(record);
+        this.stripEmptyWhitespaceTextNodes(set);
+
+        fragment = this.createContainerNode();
+        newWrappers = [];
+        for (index = 0; index < rows.length; index++) {
+            row = rows[index];
+            rowEl = document.createElement('div');
+            rowEl.className = 'void-photo-row' + (row.centered ? ' is-centered' : '');
+            for (itemIndex = 0; itemIndex < row.widths.length; itemIndex++) {
+                figure = figures[cursor++];
+                if (row.centered) {
+                    figure.style.setProperty('--void-photo-item-width', row.widths[itemIndex].toFixed(2) + 'px');
+                } else {
+                    figure.style.removeProperty('--void-photo-item-width');
+                }
+                rowEl.appendChild(figure);
             }
+            newWrappers.push(rowEl);
+            if (fragment) {
+                fragment.appendChild(rowEl);
+            } else {
+                set.appendChild(rowEl);
+            }
+        }
+        if (fragment) {
+            set.appendChild(fragment);
+        }
+
+        record.mode = 'rows';
+        record.rowBreaks = breakKey;
+        record.wrappers = newWrappers;
+
+        if (restoreFocus && document.activeElement !== activeElement) {
+            VOID_Util.focusWithoutScroll(activeElement);
+        }
+    },
+
+    applyGridDom: function (record, ratios, isMobile) {
+        var set = record.set;
+        var figures = record.figures;
+        var count = figures.length;
+        var variant;
+        var partition;
+        var partKey;
+        var activeElement;
+        var restoreFocus;
+        var fragment;
+        var newWrappers;
+        var index;
+        var colIndex;
+        var cols;
+        var rowEl;
+        var cursor = 0;
+
+        set.setAttribute('data-void-photo-layout', 'grid');
+        set.style.removeProperty('--void-photo-gap');
+        this.clearItemSizing(figures);
+
+        if (count <= 4) {
+            variant = this.classifyGridVariant(ratios);
+            set.setAttribute('data-void-photo-grid', variant);
+            if (record.wrappers.length) {
+                activeElement = document.activeElement;
+                restoreFocus = activeElement && set.contains(activeElement);
+                this.unwrapSetWrappers(record);
+                this.stripEmptyWhitespaceTextNodes(set);
+                if (restoreFocus && document.activeElement !== activeElement) {
+                    VOID_Util.focusWithoutScroll(activeElement);
+                }
+            }
+            record.mode = 'grid';
+            record.rowBreaks = variant;
+            return;
+        }
+
+        partition = this.getGridRowPartition(count, isMobile);
+        partKey = 'multi:' + partition.join(',');
+        set.setAttribute('data-void-photo-grid', 'multi');
+
+        if (record.mode === 'grid'
+            && record.rowBreaks === partKey
+            && record.wrappers.length === partition.length) {
+            return;
+        }
+
+        activeElement = document.activeElement;
+        restoreFocus = activeElement && set.contains(activeElement);
+
+        this.unwrapSetWrappers(record);
+        this.stripEmptyWhitespaceTextNodes(set);
+
+        fragment = this.createContainerNode();
+        newWrappers = [];
+        for (index = 0; index < partition.length; index++) {
+            cols = partition[index];
+            rowEl = document.createElement('div');
+            rowEl.className = 'void-photo-grid-row';
+            rowEl.setAttribute('data-void-grid-cols', String(cols));
+            for (colIndex = 0; colIndex < cols; colIndex++) {
+                rowEl.appendChild(figures[cursor++]);
+            }
+            newWrappers.push(rowEl);
+            if (fragment) {
+                fragment.appendChild(rowEl);
+            } else {
+                set.appendChild(rowEl);
+            }
+        }
+        if (fragment) {
+            set.appendChild(fragment);
+        }
+
+        record.mode = 'grid';
+        record.rowBreaks = partKey;
+        record.wrappers = newWrappers;
+
+        if (restoreFocus && document.activeElement !== activeElement) {
+            VOID_Util.focusWithoutScroll(activeElement);
+        }
+    },
+
+    layoutSet: function (record, containerWidth, viewportWidth) {
+        var set = record.set;
+        var figures = record.figures;
+        var count = figures.length;
+        var ratios = [];
+        var hasTallPortrait = false;
+        var hasCaptions;
+        var mode;
+        var index;
+        var ratioInfo;
+        var options;
+        var rows;
+        var isMobile;
+        var activeElement;
+        var restoreFocus;
+
+        if (count <= 1) {
+            if (record.wrappers.length) {
+                activeElement = document.activeElement;
+                restoreFocus = activeElement && set.contains(activeElement);
+                this.unwrapSetWrappers(record);
+                if (restoreFocus && document.activeElement !== activeElement) {
+                    VOID_Util.focusWithoutScroll(activeElement);
+                }
+            }
+            this.clearItemSizing(figures);
+            set.style.removeProperty('--void-photo-gap');
+            set.removeAttribute('data-void-photo-grid');
+            set.setAttribute('data-void-photo-layout', 'single');
+            record.mode = 'single';
+            record.rowBreaks = 'single';
+            return;
+        }
+
+        for (index = 0; index < count; index++) {
+            ratioInfo = this.getFigureRatio(figures[index]);
+            ratios.push(ratioInfo.ratio);
+            if (ratioInfo.known && ratioInfo.ratio < this.tallPortraitRatioThreshold) {
+                hasTallPortrait = true;
+            }
+        }
+
+        hasCaptions = this.hasCaption(figures);
+        mode = this.classifyLayout(count, {
+            hasCaptions: hasCaptions,
+            hasTallPortrait: hasTallPortrait
         });
-    },
 
-    bindResizeHandler: function () {
-        var self = this;
-        var generation = this.generation;
-
-        if (this.resizeHandler || !this.setBindings.length) {
-            return;
-        }
-        this.resizeHandler = function () {
-            if (generation !== self.generation || self.resizeRaf !== null) {
+        if (mode === 'rows') {
+            if (!(containerWidth > 0)) {
+                if (record.wrappers.length) {
+                    activeElement = document.activeElement;
+                    restoreFocus = activeElement && set.contains(activeElement);
+                    this.unwrapSetWrappers(record);
+                    if (restoreFocus && document.activeElement !== activeElement) {
+                        VOID_Util.focusWithoutScroll(activeElement);
+                    }
+                }
+                this.clearItemSizing(figures);
+                set.setAttribute('data-void-photo-layout', 'rows');
+                set.removeAttribute('data-void-photo-grid');
+                record.mode = 'rows';
+                record.rowBreaks = '';
                 return;
             }
-            self.resizeRaf = window.requestAnimationFrame(function () {
-                self.resizeRaf = null;
-                if (generation === self.generation) {
-                    self.updateStripControls(self.setBindings);
+            options = this.getRowsOptions(containerWidth, viewportWidth);
+            rows = this.computeJustifiedRows(ratios, containerWidth, options);
+            this.applyRowsDom(record, rows, options.gap);
+            return;
+        }
+
+        isMobile = this.isMobileViewport(containerWidth, viewportWidth);
+        this.applyGridDom(record, ratios, isMobile);
+    },
+
+    layoutBatch: function (records) {
+        var list = records || this.setBindings;
+        var widths = [];
+        var viewportWidth;
+        var index;
+
+        if (!list.length) {
+            return;
+        }
+
+        viewportWidth = this.getViewportWidth();
+        for (index = 0; index < list.length; index++) {
+            widths.push(this.getSetWidth(list[index].set));
+        }
+        for (index = 0; index < list.length; index++) {
+            list[index].observedWidth = widths[index];
+            list[index].observedViewportWidth = viewportWidth;
+            this.layoutSet(list[index], widths[index], viewportWidth);
+        }
+    },
+
+    scheduleLayout: function (record) {
+        var self = this;
+        var generation = this.generation;
+        var callback;
+
+        if (!this.setBindings.length) {
+            return;
+        }
+
+        if (record) {
+            if (this.pendingSets.indexOf(record) === -1) {
+                this.pendingSets.push(record);
+            }
+        } else {
+            this.pendingRelayoutAll = true;
+        }
+
+        if (this.layoutRaf !== null) {
+            return;
+        }
+
+        callback = function () {
+            var targets;
+
+            self.layoutRaf = null;
+            self.rafUsesTimeout = false;
+            if (generation !== self.generation || !self.root) {
+                self.pendingRelayoutAll = false;
+                self.pendingSets = [];
+                return;
+            }
+
+            targets = self.pendingRelayoutAll ? self.setBindings : self.pendingSets.slice();
+            self.pendingRelayoutAll = false;
+            self.pendingSets = [];
+            self.layoutBatch(targets);
+        };
+
+        if (typeof window.requestAnimationFrame === 'function') {
+            this.rafUsesTimeout = false;
+            this.layoutRaf = window.requestAnimationFrame(callback);
+        } else {
+            this.rafUsesTimeout = true;
+            this.layoutRaf = window.setTimeout(callback, 16);
+        }
+    },
+
+    bindResizeObservers: function () {
+        var self = this;
+        var generation = this.generation;
+        var index;
+
+        if (!this.setBindings.length) {
+            return;
+        }
+
+        if (typeof window.ResizeObserver === 'function') {
+            this.resizeObserver = new window.ResizeObserver(function (entries) {
+                var entryIndex;
+                var entry;
+                var target;
+                var width;
+                var recordIndex;
+                var record;
+
+                if (generation !== self.generation || !self.root) {
+                    return;
+                }
+
+                for (entryIndex = 0; entryIndex < entries.length; entryIndex++) {
+                    entry = entries[entryIndex];
+                    target = entry.target;
+                    width = entry.contentRect && typeof entry.contentRect.width === 'number'
+                        ? entry.contentRect.width
+                        : self.getSetWidth(target);
+
+                    for (recordIndex = 0; recordIndex < self.setBindings.length; recordIndex++) {
+                        record = self.setBindings[recordIndex];
+                        if (record.set === target) {
+                            if (Math.abs(width - record.observedWidth) >= 0.5) {
+                                self.scheduleLayout(record);
+                            }
+                            break;
+                        }
+                    }
                 }
             });
+
+            for (index = 0; index < this.setBindings.length; index++) {
+                this.resizeObserver.observe(this.setBindings[index].set);
+            }
+            return;
+        }
+
+        this.resizeHandler = function () {
+            if (generation !== self.generation || !self.root) {
+                return;
+            }
+            self.scheduleLayout(null);
         };
         window.addEventListener('resize', this.resizeHandler);
     },
 
-    scrollToPhoto: function (record, direction) {
-        var set = record && record.set;
-        var figures;
-        var setRect;
-        var current;
-        var padding;
-        var anchor = -1;
-        var targetIndex;
-        var target;
-        var targetRect;
-        var targetStart;
-        var maxScroll;
-        var index;
-        var itemRect;
-        var itemStart;
-        var behavior;
-
-        if (!set || !direction) {
-            return;
-        }
-
-        current = Math.max(0, parseFloat(set.scrollLeft) || 0);
-        maxScroll = Math.max(0, (parseFloat(set.scrollWidth) || 0) - (parseFloat(set.clientWidth) || 0));
-        figures = set.querySelectorAll('figure[data-void-image-item]');
-        target = current + (direction > 0 ? Math.max(1, (parseFloat(set.clientWidth) || 320) * 0.85) : -Math.max(1, (parseFloat(set.clientWidth) || 320) * 0.85));
-
-        if (figures.length) {
-            setRect = set.getBoundingClientRect();
-            padding = this.getScrollPadding(set);
-            for (index = 0; index < figures.length; index++) {
-                itemRect = figures[index].getBoundingClientRect();
-                itemStart = itemRect.left - setRect.left + current;
-                if (itemStart <= current + padding + 4) {
-                    anchor = index;
-                } else {
-                    break;
-                }
-            }
-            if (anchor < 0) {
-                anchor = 0;
-            }
-            targetIndex = direction > 0
-                ? Math.min(figures.length - 1, anchor + 1)
-                : Math.max(0, anchor - 1);
-            if (targetIndex !== anchor) {
-                targetRect = figures[targetIndex].getBoundingClientRect();
-                targetStart = targetRect.left - setRect.left + current;
-                target = targetStart - padding;
-            }
-        }
-
-        target = Math.max(0, Math.min(maxScroll, target));
-        if (Math.abs(target - current) <= 0.5) {
-            this.updateStripControls(record);
-            return;
-        }
-
-        behavior = VOID_Util.prefersReducedMotion() ? 'auto' : 'smooth';
-        if (typeof set.scrollTo === 'function') {
-            try {
-                set.scrollTo({ left: target, behavior: behavior });
-            } catch (error) {
-                set.scrollLeft = target;
-            }
-        } else {
-            set.scrollLeft = target;
-        }
-        this.updateStripControls(record);
-    },
-
-    enhanceSet: function (set) {
-        var self = this;
-        var record;
-        var controls;
-
-        if (set.getAttribute('data-void-photo-layout') !== 'strip') {
-            return;
-        }
-
-        controls = this.createStripControls(set);
-
-        record = {
-            set: set,
-            frame: controls ? controls.frame : null,
-            controls: controls ? controls.controls : null,
-            previousButton: controls ? controls.previousButton : null,
-            nextButton: controls ? controls.nextButton : null,
-            active: false,
-            dragging: false,
-            captured: false,
-            pointerId: null,
-            startX: 0,
-            startScrollLeft: 0,
-            suppressClickUntil: 0,
-            updateRaf: null,
-            lastStateKey: -1
-        };
-
-        record.resetPointer = function (releaseCapture) {
-            var pointerId = record.pointerId;
-            var shouldRelease = releaseCapture && record.captured
-                && typeof set.releasePointerCapture === 'function' && pointerId !== null;
-
-            record.active = false;
-            record.dragging = false;
-            record.captured = false;
-            record.pointerId = null;
-            set.classList.remove('is-dragging');
-
-            if (shouldRelease) {
-                try {
-                    set.releasePointerCapture(pointerId);
-                } catch (error) {
-                    // Pointer capture may already have been released by the browser.
-                }
-            }
-        };
-
-        record.onPointerDown = function (event) {
-            if ((event.pointerType && event.pointerType !== 'mouse') || event.button !== 0) {
-                return;
-            }
-
-            if (record.active) {
-                record.resetPointer(true);
-            }
-
-            record.active = true;
-            record.dragging = false;
-            record.captured = false;
-            record.pointerId = event.pointerId;
-            record.startX = event.clientX;
-            record.startScrollLeft = set.scrollLeft;
-        };
-
-        record.onPointerMove = function (event) {
-            var delta;
-
-            if (!record.active || (record.pointerId !== null && event.pointerId !== record.pointerId)) {
-                return;
-            }
-
-            delta = event.clientX - record.startX;
-            if (!record.dragging && Math.abs(delta) <= self.dragThreshold) {
-                return;
-            }
-
-            if (!record.dragging) {
-                record.dragging = true;
-                set.classList.add('is-dragging');
-
-                if (typeof set.setPointerCapture === 'function' && event.pointerId !== undefined) {
-                    try {
-                        set.setPointerCapture(event.pointerId);
-                        record.captured = true;
-                    } catch (error) {
-                        record.captured = false;
-                    }
-                }
-            }
-            set.scrollLeft = record.startScrollLeft - delta;
-            event.preventDefault();
-        };
-
-        record.onPointerUp = function (event) {
-            var wasDragging;
-
-            if (!record.active || (record.pointerId !== null && event.pointerId !== record.pointerId)) {
-                return;
-            }
-
-            wasDragging = record.dragging;
-            record.resetPointer(true);
-
-            if (wasDragging) {
-                record.suppressClickUntil = Date.now() + 400;
-            }
-        };
-
-        record.onPointerCancel = function (event) {
-            if (!record.active || (record.pointerId !== null && event.pointerId !== record.pointerId)) {
-                return;
-            }
-
-            record.suppressClickUntil = 0;
-            record.resetPointer(true);
-        };
-
-        record.onPointerLeave = function (event) {
-            if (!record.active || record.captured
-                || (record.pointerId !== null && event.pointerId !== record.pointerId)) {
-                return;
-            }
-
-            record.suppressClickUntil = 0;
-            record.resetPointer(false);
-        };
-
-        record.onLostPointerCapture = function (event) {
-            if (!record.active || (record.pointerId !== null && event.pointerId !== record.pointerId)) {
-                return;
-            }
-
-            record.suppressClickUntil = 0;
-            record.resetPointer(false);
-        };
-
-        record.onClick = function (event) {
-            if (Date.now() > record.suppressClickUntil || !self.closestImageLink(event.target, set)) {
-                return;
-            }
-
-            record.suppressClickUntil = 0;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-        };
-
-        record.onFocusIn = function (event) {
-            var item = self.closestImageItem(event.target, set);
-            if (item) {
-                self.ensureItemVisible(set, item);
-            }
-        };
-
-        record.onDragStart = function (event) {
-            event.preventDefault();
-        };
-
-        record.onLayoutChange = function () {
-            self.scheduleStripUpdate(record);
-        };
-
-        record.onPreviousClick = function (event) {
-            event.preventDefault();
-            self.scrollToPhoto(record, -1);
-        };
-
-        record.onNextClick = function (event) {
-            event.preventDefault();
-            self.scrollToPhoto(record, 1);
-        };
-
-        set.addEventListener('pointerdown', record.onPointerDown);
-        set.addEventListener('pointermove', record.onPointerMove);
-        set.addEventListener('pointerup', record.onPointerUp);
-        set.addEventListener('pointercancel', record.onPointerCancel);
-        set.addEventListener('pointerleave', record.onPointerLeave);
-        set.addEventListener('lostpointercapture', record.onLostPointerCapture);
-        set.addEventListener('click', record.onClick, true);
-        set.addEventListener('focusin', record.onFocusIn);
-        set.addEventListener('dragstart', record.onDragStart);
-        set.addEventListener('scroll', record.onLayoutChange, { passive: true });
-        set.addEventListener('load', record.onLayoutChange, true);
-        if (record.previousButton) {
-            record.previousButton.addEventListener('click', record.onPreviousClick);
-            record.nextButton.addEventListener('click', record.onNextClick);
-        }
-        this.setBindings.push(record);
-    },
-
     init: function (root) {
-        var figures;
         var sets;
-        var index;
+        var figures;
+        var setIndex;
+        var figureIndex;
+        var set;
+        var setFigures;
+        var record;
 
         this.destroy();
         this.generation++;
@@ -535,78 +972,125 @@ var VOID_PhotoSets = {
             return;
         }
 
-        figures = this.root.querySelectorAll('figure[data-void-image-item]');
-        for (index = 0; index < figures.length; index++) {
-            this.hydrateFigure(figures[index]);
+        this.setByFigure = typeof WeakMap === 'function' ? new WeakMap() : null;
+        sets = this.root.querySelectorAll('[data-void-photo-set]');
+        for (setIndex = 0; setIndex < sets.length; setIndex++) {
+            set = sets[setIndex];
+            setFigures = Array.prototype.slice.call(set.querySelectorAll('figure[data-void-image-item]'));
+            record = {
+                set: set,
+                figures: setFigures,
+                initialLayout: set.getAttribute('data-void-photo-layout'),
+                initialGrid: set.getAttribute('data-void-photo-grid'),
+                mode: null,
+                rowBreaks: '',
+                wrappers: [],
+                observedWidth: 0,
+                observedViewportWidth: 0
+            };
+            this.setBindings.push(record);
+            if (this.setByFigure) {
+                for (figureIndex = 0; figureIndex < setFigures.length; figureIndex++) {
+                    this.setByFigure.set(setFigures[figureIndex], record);
+                }
+            }
         }
 
-        sets = this.root.querySelectorAll('[data-void-photo-set]');
-        for (index = 0; index < sets.length; index++) {
-            this.enhanceSet(sets[index]);
+        figures = this.root.querySelectorAll('figure[data-void-image-item]');
+        for (figureIndex = 0; figureIndex < figures.length; figureIndex++) {
+            this.hydrateFigure(figures[figureIndex]);
         }
-        this.updateStripControls(this.setBindings);
-        this.bindResizeHandler();
+
+        this.layoutBatch(this.setBindings);
+        this.bindResizeObservers();
     },
 
     destroy: function () {
         var index;
+        var binding;
         var record;
+        var set;
+        var activeElement;
+        var restoreFocus;
 
         this.generation++;
 
+        if (this.resizeObserver) {
+            this.resizeObserver.disconnect();
+        }
         if (this.resizeHandler) {
             window.removeEventListener('resize', this.resizeHandler);
         }
-        if (this.resizeRaf !== null) {
-            window.cancelAnimationFrame(this.resizeRaf);
+        if (this.layoutRaf !== null) {
+            if (this.rafUsesTimeout) {
+                window.clearTimeout(this.layoutRaf);
+            } else if (typeof window.cancelAnimationFrame === 'function') {
+                window.cancelAnimationFrame(this.layoutRaf);
+            }
         }
+        this.resizeObserver = null;
         this.resizeHandler = null;
-        this.resizeRaf = null;
+        this.layoutRaf = null;
+        this.rafUsesTimeout = false;
+        this.pendingRelayoutAll = false;
+        this.pendingSets = [];
 
         for (index = 0; index < this.imageBindings.length; index++) {
-            record = this.imageBindings[index];
-            record.image.removeEventListener('load', record.onLoad);
+            binding = this.imageBindings[index];
+            binding.image.removeEventListener('load', binding.onLoad);
         }
 
         for (index = 0; index < this.setBindings.length; index++) {
             record = this.setBindings[index];
-            if (record.updateRaf !== null) {
-                window.cancelAnimationFrame(record.updateRaf);
-                record.updateRaf = null;
+            set = record.set;
+            activeElement = document.activeElement;
+            restoreFocus = activeElement && set.contains(activeElement);
+
+            this.unwrapSetWrappers(record);
+            this.clearItemSizing(record.figures);
+            set.style.removeProperty('--void-photo-gap');
+
+            if (record.initialLayout !== null && record.initialLayout !== undefined) {
+                set.setAttribute('data-void-photo-layout', record.initialLayout);
+            } else {
+                set.removeAttribute('data-void-photo-layout');
             }
-            record.resetPointer(true);
-            record.set.removeEventListener('pointerdown', record.onPointerDown);
-            record.set.removeEventListener('pointermove', record.onPointerMove);
-            record.set.removeEventListener('pointerup', record.onPointerUp);
-            record.set.removeEventListener('pointercancel', record.onPointerCancel);
-            record.set.removeEventListener('pointerleave', record.onPointerLeave);
-            record.set.removeEventListener('lostpointercapture', record.onLostPointerCapture);
-            record.set.removeEventListener('click', record.onClick, true);
-            record.set.removeEventListener('focusin', record.onFocusIn);
-            record.set.removeEventListener('dragstart', record.onDragStart);
-            record.set.removeEventListener('scroll', record.onLayoutChange, { passive: true });
-            record.set.removeEventListener('load', record.onLayoutChange, true);
-            if (record.previousButton) {
-                record.previousButton.removeEventListener('click', record.onPreviousClick);
-                record.nextButton.removeEventListener('click', record.onNextClick);
+            if (record.initialGrid !== null && record.initialGrid !== undefined) {
+                set.setAttribute('data-void-photo-grid', record.initialGrid);
+            } else {
+                set.removeAttribute('data-void-photo-grid');
             }
-            if (record.frame && record.frame.parentNode) {
-                record.frame.parentNode.insertBefore(record.set, record.frame);
-                record.frame.parentNode.removeChild(record.frame);
+
+            if (restoreFocus && document.activeElement !== activeElement) {
+                VOID_Util.focusWithoutScroll(activeElement);
             }
         }
 
         this.imageBindings = [];
         this.setBindings = [];
+        this.setByFigure = null;
         this.root = null;
     },
 
     __test: {
-        classifyLayout: function (count) {
-            return VOID_PhotoSets.classifyLayout(count);
+        classifyLayout: function (count, options) {
+            return VOID_PhotoSets.classifyLayout(count, options);
         },
-        shouldStartDrag: function (startX, currentX) {
-            return Math.abs(currentX - startX) > VOID_PhotoSets.dragThreshold;
-        }
+        classifyGridVariant: function (ratios) {
+            return VOID_PhotoSets.classifyGridVariant(ratios);
+        },
+        getGridRowPartition: function (count, isMobile) {
+            return VOID_PhotoSets.getGridRowPartition(count, isMobile);
+        },
+        getRowsOptions: function (containerWidth, viewportWidth) {
+            return VOID_PhotoSets.getRowsOptions(containerWidth, viewportWidth);
+        },
+        computeJustifiedRows: function (ratios, containerWidth, options) {
+            return VOID_PhotoSets.computeJustifiedRows(ratios, containerWidth, options);
+        },
+        hasCaption: function (figures) {
+            return VOID_PhotoSets.hasCaption(figures);
+        },
+        tallPortraitRatioThreshold: 0.65
     }
 };

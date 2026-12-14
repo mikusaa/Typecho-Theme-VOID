@@ -300,127 +300,10 @@ article {
         }
     }
 
-    .void-photo-strip-frame {
-        --void-photo-row-height: 480px;
-        position: relative;
-        width: 100%;
-        display: flow-root;
-
-        .void-photo-strip-controls {
-            position: absolute;
-            inset: 0;
-            z-index: 4;
-            pointer-events: none;
-        }
-
-        .void-photo-strip-control {
-            position: absolute;
-            top: calc(24px + (var(--void-photo-row-height) / 2));
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            width: 44px;
-            height: 44px;
-            margin: 0;
-            padding: 0;
-            border: 0;
-            border-radius: 50%;
-            color: #fff;
-            background: transparent;
-            box-shadow: none;
-            font-size: 18px;
-            line-height: 1;
-            opacity: 0.9;
-            appearance: none;
-            cursor: pointer;
-            pointer-events: auto;
-            transform: translateY(-50%);
-            transition: opacity $animationTime $animationTimingFunc,
-                        transform $animationTime-fast $animationTimingFunc;
-
-            &::before {
-                content: '';
-                position: absolute;
-                inset: 4px;
-                border-radius: 50%;
-                background: rgba(#0f1419, 0.72);
-                backdrop-filter: blur(4px);
-                -webkit-backdrop-filter: blur(4px);
-                pointer-events: none;
-                transition: background-color $animationTime $animationTimingFunc;
-            }
-
-            &:hover {
-                opacity: 1;
-
-                &::before {
-                    background: rgba(#0f1419, 0.82);
-                }
-            }
-
-            &:focus-visible {
-                outline: 2px solid rgba($highlightColor, 0.68);
-                outline-offset: -3px;
-                opacity: 1;
-
-                &::before {
-                    background: rgba(#0f1419, 0.82);
-                }
-            }
-
-            &:focus:not(:focus-visible) {
-                outline: none;
-            }
-
-            &:active {
-                transform: translateY(-50%) scale(0.98);
-
-                &::before {
-                    background: rgba(#0f1419, 0.9);
-                }
-            }
-
-            &[hidden] {
-                display: none!important;
-            }
-
-            .voidicon-left,
-            .voidicon-right {
-                display: block;
-                position: relative;
-                z-index: 1;
-                margin: 0;
-                color: #fff;
-                font-size: inherit;
-                font-style: normal;
-                line-height: 1;
-            }
-        }
-
-        [data-void-photo-prev] {
-            left: 8px;
-        }
-
-        [data-void-photo-next] {
-            right: 8px;
-        }
-    }
-
-    @media screen and (max-width: 1024px) {
-        .void-photo-strip-frame {
-            --void-photo-row-height: 400px;
-        }
-    }
-
-    @media screen and (max-width: 600px) {
-        .void-photo-strip-frame {
-            --void-photo-row-height: 260px;
-        }
-    }
-
     .photos {
         --void-photo-gap: 6px;
-        --void-photo-row-height: 480px;
+        --void-photo-grid-gap: 4px;
+        --void-photo-grid-radius: 6px;
         width: 100%;
         margin: 24px 0;
         transition: $animationTime $animationTimingFunc width,
@@ -433,8 +316,10 @@ article {
                 display: block;
                 position: relative;
                 width: 100%;
-                margin: 10px 0 0;
-                padding: 0 8px!important;
+                margin: 8px 0 0;
+                padding: 0 4px;
+                font-size: 13px;
+                line-height: 1.45;
                 color: $fadeColor;
                 background: none;
                 opacity: 1;
@@ -451,116 +336,394 @@ article {
 
             figure {
                 margin: 15px auto;
+
+                figcaption {
+                    margin-top: 10px;
+                    font-size: 14px;
+                }
             }
         }
 
-        &[data-void-photo-layout="pair"] {
+        &[data-void-photo-layout="rows"] {
             display: flex;
+            flex-wrap: wrap;
             align-items: flex-start;
-            flex-wrap: nowrap;
-            gap: 8px;
+            gap: var(--void-photo-gap);
 
-            figure {
-                flex: var(--void-image-ratio, 1.3333) 1 0;
+            &:has(> .void-photo-row) {
+                flex-direction: column;
+                flex-wrap: nowrap;
+                align-items: stretch;
+            }
+
+            >figure {
+                flex: 1 1 180px;
                 min-width: 0;
+            }
+
+            .void-photo-row {
+                display: flex;
+                align-items: flex-start;
+                flex-wrap: nowrap;
+                gap: var(--void-photo-gap);
+                width: 100%;
+                min-width: 0;
+
+                &.is-centered {
+                    justify-content: center;
+
+                    figure {
+                        flex: 0 1 var(--void-photo-item-width, auto);
+                        width: var(--void-photo-item-width, auto);
+                        max-width: 100%;
+                    }
+                }
+
+                figure {
+                    flex: var(--void-image-ratio, 1.3333) 1 0;
+                    width: auto;
+                    min-width: 0;
+                }
             }
 
             figure >a.void-image-link {
                 width: 100%;
-                max-height: none;
+                max-height: 480px;
+                border-radius: 4px;
+                box-shadow: 0 0 0 1px rgba(#000, 0.06);
                 aspect-ratio: var(--void-image-ratio, 1.3333);
+                transition: box-shadow $animationTime $animationTimingFunc,
+                            background-color 0.3s $animationTimingFunc;
+
+                .theme-dark & {
+                    box-shadow: 0 0 0 1px rgba(#fff, 0.08);
+                }
+
+                &[data-void-image-zoom]:focus-visible {
+                    outline: 2px solid $highlightColor;
+                    outline-offset: -3px;
+                }
 
                 img[data-void-image-content] {
                     width: 100%;
                     height: 100%;
                     max-height: none;
+                    object-fit: contain;
+                }
+            }
+
+            .void-photo-row figure >a.void-image-link {
+                max-height: none;
+            }
+
+            @media (hover: hover) and (pointer: fine) {
+                figure >a.void-image-link:hover {
+                    box-shadow: 0 4px 14px rgba(#000, 0.1),
+                                0 0 0 1px rgba(#000, 0.12);
+
+                    .theme-dark & {
+                        box-shadow: 0 4px 16px rgba(#000, 0.32),
+                                    0 0 0 1px rgba(#fff, 0.16);
+                    }
                 }
             }
         }
 
-        &[data-void-photo-layout="strip"] {
-            display: flex;
-            align-items: flex-start;
-            flex-wrap: nowrap;
-            gap: var(--void-photo-gap);
-            padding: 0 20px 12px;
-            overflow-x: auto;
-            overflow-y: hidden;
-            scroll-padding-inline: 20px;
-            scroll-snap-type: x mandatory;
-            overscroll-behavior-inline: contain;
-            cursor: grab;
-            scrollbar-width: thin;
+        &[data-void-photo-layout="grid"] {
+            display: grid;
+            gap: var(--void-photo-grid-gap);
+            border-radius: var(--void-photo-grid-radius);
+            overflow: hidden;
+            isolation: isolate;
+            box-shadow: 0 0 0 1px rgba(#000, 0.06);
 
-            &:focus-visible {
-                outline: 1px solid rgba($highlightColor, 0.42);
-                outline-offset: -2px;
-            }
-
-            &:focus:not(:focus-visible) {
-                outline: none;
-            }
-
-            &.is-dragging {
-                cursor: grabbing;
-                user-select: none;
+            .theme-dark & {
+                box-shadow: 0 0 0 1px rgba(#fff, 0.08);
             }
 
             figure {
-                flex: 0 0 auto;
-                // Avoid WebKit expanding portrait flex items beyond their aspect-ratio link.
-                width: min-content;
-                max-width: none!important;
-                scroll-snap-align: start;
-                scroll-snap-stop: normal;
+                position: relative;
+                isolation: isolate;
+                width: 100%;
+                height: 100%;
+                min-width: 0;
+                min-height: 0;
+                margin: 0;
+                overflow: hidden;
+
+                figcaption {
+                    display: none;
+                }
             }
 
             figure >a.void-image-link {
-                width: auto;
-                height: var(--void-photo-row-height);
+                position: relative;
+                display: block;
+                width: 100%;
+                height: 100%;
                 max-width: none;
                 max-height: none;
-                aspect-ratio: var(--void-image-ratio, 1.3333);
+                min-height: 0;
+                margin: 0;
+                aspect-ratio: auto!important;
+                overflow: hidden;
 
                 &[data-void-image-zoom]:focus-visible {
-                    outline: 2px solid rgba($highlightColor, 0.55);
+                    z-index: 2;
+                    outline: 2px solid $highlightColor;
                     outline-offset: -3px;
                 }
 
-                &[data-void-image-zoom]:focus:not(:focus-visible) {
-                    outline: none;
-                }
-
                 img[data-void-image-content] {
+                    position: absolute;
+                    inset: 0;
                     width: 100%;
                     height: 100%;
                     max-width: none;
                     max-height: none;
+                    aspect-ratio: auto;
+                    object-fit: cover;
+                    object-position: center;
+                    transform: scale(1);
+                    transition: transform $animationTime-slow $animationTimingFunc;
                 }
             }
 
-            figcaption {
-                width: 0;
-                min-width: 100%;
-                max-width: none;
+            @media (hover: hover) and (pointer: fine) {
+                figure >a.void-image-link:hover img[data-void-image-content] {
+                    transform: scale(1.018);
+                }
             }
-        }
 
-        @media screen and (max-width: 1024px) {
-            --void-photo-row-height: 400px;
-        }
+            &[data-void-photo-count="2"],
+            &[data-void-photo-grid="2"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: minmax(0, 1fr);
+                aspect-ratio: 32 / 19;
+                max-height: 640px;
+                max-height: min(76svh, 640px);
+            }
 
-        @media screen and (max-width: 860.5px) {
-            &[data-void-photo-layout="pair"],
-            &[data-void-photo-layout="strip"] {
-                width: calc(100% + 40px);
-                margin-left: -20px;
+            &[data-void-photo-grid="2-wide"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: minmax(0, 1fr);
+                aspect-ratio: 2 / 1;
+                max-height: 580px;
+                max-height: min(72svh, 580px);
+            }
+
+            &[data-void-photo-grid="2-portrait"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: minmax(0, 1fr);
+                aspect-ratio: 4 / 3;
+                max-height: 640px;
+                max-height: min(76svh, 640px);
+            }
+
+            &[data-void-photo-count="3"],
+            &[data-void-photo-grid="3-left"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: repeat(2, minmax(0, 1fr));
+                aspect-ratio: 16 / 10;
+                max-height: 640px;
+                max-height: min(76svh, 640px);
+
+                >figure:nth-child(1) {
+                    grid-column: 1;
+                    grid-row: 1 / 3;
+                }
+                >figure:nth-child(2) {
+                    grid-column: 2;
+                    grid-row: 1;
+                }
+                >figure:nth-child(3) {
+                    grid-column: 2;
+                    grid-row: 2;
+                }
+            }
+
+            &[data-void-photo-grid="3-right"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: repeat(2, minmax(0, 1fr));
+                aspect-ratio: 16 / 10;
+                max-height: 640px;
+                max-height: min(76svh, 640px);
+
+                >figure:nth-child(1) {
+                    grid-column: 1;
+                    grid-row: 1;
+                }
+                >figure:nth-child(2) {
+                    grid-column: 1;
+                    grid-row: 2;
+                }
+                >figure:nth-child(3) {
+                    grid-column: 2;
+                    grid-row: 1 / 3;
+                }
+            }
+
+            &[data-void-photo-grid="3-top"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
+                aspect-ratio: 4 / 3;
+                max-height: 660px;
+                max-height: min(78svh, 660px);
+
+                >figure:nth-child(1) {
+                    grid-column: 1 / 3;
+                    grid-row: 1;
+                }
+                >figure:nth-child(2) {
+                    grid-column: 1;
+                    grid-row: 2;
+                }
+                >figure:nth-child(3) {
+                    grid-column: 2;
+                    grid-row: 2;
+                }
+            }
+
+            &[data-void-photo-grid="3-cols"] {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                grid-template-rows: minmax(0, 1fr);
+                aspect-ratio: 2 / 1;
+                max-height: 580px;
+                max-height: min(72svh, 580px);
+
+                >figure:nth-child(1),
+                >figure:nth-child(2),
+                >figure:nth-child(3) {
+                    grid-column: auto;
+                    grid-row: auto;
+                }
+            }
+
+            &[data-void-photo-count="4"],
+            &[data-void-photo-grid="4"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: repeat(2, minmax(0, 1fr));
+                aspect-ratio: 32 / 21;
+                max-height: 640px;
+                max-height: min(76svh, 640px);
+            }
+
+            &[data-void-photo-grid="4-portrait"] {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                grid-template-rows: repeat(2, minmax(0, 1fr));
+                aspect-ratio: 4 / 3;
+                max-height: 660px;
+                max-height: min(78svh, 660px);
+            }
+
+            &:not([data-void-photo-count="1"]):not([data-void-photo-count="2"]):not([data-void-photo-count="3"]):not([data-void-photo-count="4"]):not([data-void-photo-grid="multi"]) {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                grid-auto-rows: 220px;
+            }
+
+            &[data-void-photo-grid="multi"] {
+                display: flex;
+                flex-direction: column;
+                gap: var(--void-photo-grid-gap);
+
+                .void-photo-grid-row {
+                    display: grid;
+                    grid-template-rows: minmax(0, 1fr);
+                    gap: var(--void-photo-grid-gap);
+                    width: 100%;
+                    min-width: 0;
+
+                    &[data-void-grid-cols="2"] {
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        aspect-ratio: 29 / 10;
+                        max-height: 360px;
+                    }
+                    &[data-void-grid-cols="3"] {
+                        grid-template-columns: repeat(3, minmax(0, 1fr));
+                        aspect-ratio: 35 / 10;
+                        max-height: 300px;
+                    }
+                    &[data-void-grid-cols="4"] {
+                        grid-template-columns: repeat(4, minmax(0, 1fr));
+                        aspect-ratio: 41 / 10;
+                        max-height: 250px;
+                    }
+                }
             }
         }
 
         @media screen and (max-width: 600px) {
             --void-photo-gap: 4px;
-            --void-photo-row-height: 260px;
+            --void-photo-grid-gap: 3px;
+
+            &[data-void-photo-layout="rows"] {
+                >figure {
+                    flex-basis: 120px;
+                }
+
+                figure figcaption {
+                    margin-top: 6px;
+                    font-size: 12.5px;
+                }
+            }
+
+            &[data-void-photo-layout="grid"] {
+                &[data-void-photo-count="2"],
+                &[data-void-photo-grid="2"] {
+                    aspect-ratio: 4 / 3;
+                }
+                &[data-void-photo-grid="2-wide"] {
+                    aspect-ratio: 16 / 10;
+                }
+                &[data-void-photo-count="3"],
+                &[data-void-photo-grid="3-left"],
+                &[data-void-photo-grid="3-right"] {
+                    aspect-ratio: 5 / 4;
+                }
+                &[data-void-photo-grid="3-top"] {
+                    aspect-ratio: 10 / 9;
+                }
+                &[data-void-photo-grid="3-cols"] {
+                    aspect-ratio: 20 / 11;
+                }
+                &[data-void-photo-count="4"],
+                &[data-void-photo-grid="4"] {
+                    aspect-ratio: 25 / 23;
+                }
+                &[data-void-photo-grid="4-portrait"] {
+                    aspect-ratio: 20 / 21;
+                }
+                &:not([data-void-photo-count="1"]):not([data-void-photo-count="2"]):not([data-void-photo-count="3"]):not([data-void-photo-count="4"]):not([data-void-photo-grid="multi"]) {
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    grid-auto-rows: 160px;
+                }
+
+                &[data-void-photo-grid="multi"] .void-photo-grid-row {
+                    max-height: none;
+
+                    &[data-void-grid-cols="2"] {
+                        aspect-ratio: 9 / 4;
+                    }
+                    &[data-void-grid-cols="3"] {
+                        aspect-ratio: 29 / 10;
+                    }
+                    &[data-void-grid-cols="4"] {
+                        aspect-ratio: 35 / 10;
+                    }
+                }
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            &,
+            &[data-void-photo-layout="rows"] figure >a.void-image-link,
+            &[data-void-photo-layout="grid"] figure >a.void-image-link img[data-void-image-content] {
+                transition: none;
+            }
+
+            &[data-void-photo-layout="grid"] figure >a.void-image-link:hover img[data-void-image-content] {
+                transform: none;
+            }
         }
 
         &.large {
@@ -571,14 +734,6 @@ article {
             @media screen and (min-width: 1366px) {
                 width: 1200px;
                 margin-left: -190px;
-            }
-
-            // Strip already sizes its items from the row height; do not widen its scroll viewport.
-            &[data-void-photo-layout="strip"] {
-                @media screen and (min-width: 1200px) {
-                    width: 100%;
-                    margin-left: 0;
-                }
             }
         }
         @media screen and (min-width: 1200px) and (max-width: 1599.5px) {
