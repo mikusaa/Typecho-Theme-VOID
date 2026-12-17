@@ -223,6 +223,7 @@ var VOID = {
         VOID_PhotoSets.init();
         VOID_PhotoSwipe.init();
         VOID_VideoPlayers.init(scope);
+        VOID_AnimatedImages.init(scope);
         VOID_RewardDialog.init();
 
         if (typeof VOID_CardCover !== 'undefined') {
@@ -433,6 +434,7 @@ var VOID = {
         VOID_Gallery.suspend();
         VOID_PhotoSets.destroy();
         VOID_VideoPlayers.destroy();
+        VOID_AnimatedImages.destroy();
         VOID_Content.destroyBigfoot();
         VOID.destroyEmotes();
         VOID_Ui.reset();

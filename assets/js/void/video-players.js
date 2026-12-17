@@ -28,39 +28,49 @@ var VOID_VideoPlayers = {
         var svg = this.createSvgElement('svg', {
             viewBox: '0 0 24 24',
             fill: 'none',
-            stroke: 'currentColor',
-            'stroke-width': '2',
-            'stroke-linecap': 'round',
-            'stroke-linejoin': 'round',
             'aria-hidden': 'true'
         });
 
         if (kind === 'play') {
             svg.appendChild(this.createSvgElement('polygon', {
-                points: '8,5.5 19,12 8,18.5'
+                points: '6.5,4.5 19.5,12 6.5,19.5',
+                fill: 'currentColor',
+                stroke: 'currentColor',
+                'stroke-width': '1.5',
+                'stroke-linejoin': 'round'
             }));
         } else if (kind === 'pause') {
-            svg.appendChild(this.createSvgElement('line', {
-                x1: '9',
-                y1: '6',
-                x2: '9',
-                y2: '18'
+            svg.appendChild(this.createSvgElement('rect', {
+                x: '6.5',
+                y: '5.5',
+                width: '3.5',
+                height: '13',
+                rx: '0.8',
+                fill: 'currentColor'
             }));
-            svg.appendChild(this.createSvgElement('line', {
-                x1: '15',
-                y1: '6',
-                x2: '15',
-                y2: '18'
+            svg.appendChild(this.createSvgElement('rect', {
+                x: '14',
+                y: '5.5',
+                width: '3.5',
+                height: '13',
+                rx: '0.8',
+                fill: 'currentColor'
             }));
         } else if (kind === 'loading') {
             svg.appendChild(this.createSvgElement('circle', {
                 cx: '12',
                 cy: '12',
                 r: '8',
+                stroke: 'currentColor',
+                'stroke-width': '2.2',
+                'stroke-linecap': 'round',
                 'stroke-opacity': '0.28'
             }));
             svg.appendChild(this.createSvgElement('path', {
-                d: 'M12 4a8 8 0 0 1 8 8'
+                d: 'M12 4a8 8 0 0 1 8 8',
+                stroke: 'currentColor',
+                'stroke-width': '2.2',
+                'stroke-linecap': 'round'
             }));
         }
 

@@ -212,6 +212,12 @@ function createEnvironment(options = {}) {
             if (selector === 'svg') {
                 return this.tagName === 'SVG';
             }
+            if (selector === 'polygon') {
+                return this.tagName === 'POLYGON';
+            }
+            if (selector === 'rect') {
+                return this.tagName === 'RECT';
+            }
             return false;
         }
 
@@ -342,7 +348,7 @@ function createEnvironment(options = {}) {
     };
 }
 
-test('wraps solo paragraph gif video, removes fallback controls, and renders linear SVG toggle', () => {
+test('wraps solo paragraph gif video, removes fallback controls, and renders solid SVG toggle', () => {
     const env = createEnvironment();
     const paragraph = env.document.createElement('p');
     const video = env.document.createElement('video');
@@ -369,7 +375,11 @@ test('wraps solo paragraph gif video, removes fallback controls, and renders lin
     assert.ok(button, 'renders toggle button');
     assert.equal(button.getAttribute('aria-label'), '播放视频');
     assert.equal(button.getAttribute('aria-pressed'), 'false');
-    assert.equal(button.querySelectorAll('svg').length, 3, 'renders play/pause/loading linear SVGs');
+    assert.equal(button.querySelectorAll('svg').length, 3, 'renders play/pause/loading SVGs');
+    const playPolygon = button.querySelector('polygon');
+    assert.ok(playPolygon, 'renders solid play triangle polygon');
+    assert.equal(playPolygon.getAttribute('fill'), 'currentColor');
+    assert.equal(button.querySelectorAll('rect').length, 2, 'renders two solid pause bars');
 
     const badge = wrapper.querySelector('.void-video-badge');
     assert.ok(badge, 'renders GIF badge for muted looping gif-mode video');
@@ -547,11 +557,13 @@ test('destroy disconnects observers, pauses active playback, blocks stale promis
     assert.equal(wrapper.querySelectorAll('.void-video-toggle').length, 1);
 });
 
-test('compiled CSS defines responsive player styles, GIF badge, dark mode, and reduced-motion rules', () => {
+test('compiled CSS defines responsive player styles, top-right GIF badge, dark mode, and reduced-motion rules', () => {
     assert.match(compiledCss, /article \.void-video-player\s*\{/);
-    assert.match(compiledCss, /article \.void-video-player \.void-video-badge\s*\{/);
+    assert.match(compiledCss, /article \.void-video-player \.void-video-badge\s*\{[^}]*top:\s*10px;[^}]*right:\s*10px;[^}]*border-radius:\s*3px;/s);
     assert.match(compiledCss, /article \.void-video-player\[data-void-video-controls-active=["']?true["']?\]/);
     assert.match(compiledCss, /\.theme-dark article \.void-video-player\s*\{/);
+    assert.match(compiledCss, /\.theme-dark article \.void-video-player \.void-video-toggle\s*\{/);
+    assert.match(compiledCss, /\.theme-dark article \.void-video-player \.void-video-badge\s*\{/);
     assert.match(compiledCss, /@media \(prefers-reduced-motion: reduce\)/);
     assert.match(compiledCss, /@keyframes void-video-spin/);
 });

@@ -116,6 +116,7 @@ module.exports = [
                 TOC: 'writable',
                 VOID: 'writable',
                 VOID_AnchorScroller: 'readonly',
+                VOID_AnimatedImages: 'writable',
                 VOID_CardCover: 'readonly',
                 VOIDConfig: 'readonly',
                 VOID_Content: 'writable',
