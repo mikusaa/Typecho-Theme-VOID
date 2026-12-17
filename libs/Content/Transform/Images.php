@@ -160,6 +160,32 @@ class VOID_Content_Transform_Images
         return $scheme === 'http' || $scheme === 'https';
     }
 
+    private static function deriveDefaultPosterFilename($baseUrl)
+    {
+        if (!self::isSafeMediaUrl($baseUrl)) {
+            return null;
+        }
+
+        $parts = parse_url($baseUrl);
+        if (false === $parts || !is_array($parts)) {
+            return null;
+        }
+
+        $path = isset($parts['path']) && is_string($parts['path']) ? $parts['path'] : '';
+        $slashPos = strrpos($path, '/');
+        $filename = false === $slashPos ? $path : substr($path, $slashPos + 1);
+        if ($filename === '' || str_ends_with(strtolower($filename), '.poster.webp')) {
+            return null;
+        }
+
+        $dotPos = strrpos($filename, '.');
+        if (false === $dotPos || $dotPos <= 0 || $dotPos >= strlen($filename) - 1) {
+            return null;
+        }
+
+        return substr($filename, 0, $dotPos) . '.poster.webp';
+    }
+
     private static function resolvePosterUrl($baseUrl, $posterValue)
     {
         if (!is_scalar($posterValue)) {
@@ -167,7 +193,12 @@ class VOID_Content_Transform_Images
         }
 
         $poster = trim((string) $posterValue);
-        if ($poster === '') {
+        if ($poster === '' || $poster === '1') {
+            $poster = self::deriveDefaultPosterFilename($baseUrl);
+            if (null === $poster) {
+                return null;
+            }
+        } elseif ($poster === '0' || strtolower($poster) === 'false') {
             return null;
         }
 
@@ -297,7 +328,7 @@ class VOID_Content_Transform_Images
             return null;
         }
 
-        if (strpos($srcOriginal, 'vposter=') === false) {
+        if (strpos($srcOriginal, 'vposter') === false) {
             return null;
         }
 

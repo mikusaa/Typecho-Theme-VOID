@@ -94,14 +94,34 @@ $mdFullUrlPoster = '<img src="https://a.example/clip.gif#vposter=https%3A%2F%2Fb
 $mdFullUrlPosterOut = VOID_Content_Transform_Images::transform($mdFullUrlPoster, false, false, $settings);
 animAssertTrue(strpos($mdFullUrlPosterOut, 'src="https://b.example/frame.avif"') !== false, 'vposter 支持完整外部 HTTPS URL');
 
-// 4. Reject unsafe schemes, protocol-relative URLs, path traversal, and identical URLs
+// 3b. Shorthand #vposter and #vposter=1 derive same-directory <stem>.poster.webp
+$mdShorthand = '<img src="https://static.himiku.com/2026/12/16/de9e0b40.webp#vwid=924&amp;vhei=518&amp;vposter" alt="投币100元">';
+$mdShorthandOut = VOID_Content_Transform_Images::transform($mdShorthand, false, false, $settings);
+animAssertTrue(strpos($mdShorthandOut, 'data-void-animated-image') !== false, '裸 &vposter 简写识别为动图');
+animAssertTrue(strpos($mdShorthandOut, 'data-void-image-width="924" data-void-image-height="518"') !== false, '裸 &vposter 简写保留 vwid/vhei 尺寸');
+animAssertTrue(strpos($mdShorthandOut, 'src="https://static.himiku.com/2026/12/16/de9e0b40.poster.webp"') !== false, '裸 &vposter 自动推导同目录 <stem>.poster.webp');
+animAssertTrue(strpos($mdShorthandOut, 'href="https://static.himiku.com/2026/12/16/de9e0b40.webp#vwid=924&amp;vhei=518"') !== false, '裸 &vposter 输出链接剥离 vposter');
+animAssertTrue(strpos($mdShorthandOut, 'vposter') === false, '裸 &vposter 输出中不残留 vposter');
+
+$mdShorthandOne = '<img src="/uploads/2026/my.clip.gif#vposter=1" alt="">';
+$mdShorthandOneOut = VOID_Content_Transform_Images::transform($mdShorthandOne, false, false, $settings);
+animAssertTrue(strpos($mdShorthandOneOut, 'src="/uploads/2026/my.clip.poster.webp"') !== false, 'vposter=1 对站内根路径与多点文件名正确推导首帧');
+animAssertTrue(strpos($mdShorthandOneOut, 'href="/uploads/2026/my.clip.gif"') !== false, '仅含 vposter=1 的 fragment 清理后不残留空 #');
+
+// 4. Reject unsafe schemes, protocol-relative URLs, path traversal, identical URLs, and invalid shorthand targets
 $unsafeInputs = array(
     '<img src="https://a.example/p.webp" data-animated-src="javascript:alert(1)" alt="">',
     '<img src="https://a.example/p.webp" data-animated-src="//evil.example/a.gif" alt="">',
     '<img src="https://a.example/p.webp" data-animated-src="https://a.example/p.webp" alt="">',
     '<img src="https://a.example/clip.gif#vposter=../../etc/passwd" alt="">',
     '<img src="https://a.example/clip.gif#vposter=javascript:alert(1)" alt="">',
-    '<img src="https://a.example/clip.gif#vposter=//evil.example/a.webp" alt="">'
+    '<img src="https://a.example/clip.gif#vposter=//evil.example/a.webp" alt="">',
+    '<img src="https://a.example/clip.gif#vposter=0" alt="">',
+    '<img src="https://a.example/clip.gif#vposter=false" alt="">',
+    '<img src="https://a.example/media/noext#vposter" alt="">',
+    '<img src="https://a.example/clip.poster.webp#vposter" alt="">',
+    '<img src="/uploads/../secret/clip.gif#vposter" alt="">',
+    '<img src="https://a.example/vposter-guide.webp" alt="">'
 );
 foreach ($unsafeInputs as $index => $unsafe) {
     $out = VOID_Content_Transform_Images::transform($unsafe, false, false, $settings);
@@ -121,6 +141,9 @@ animAssertTrue(strpos($feedHtml, 'data-void-animated') === false, 'Feed 输出�
 
 $feedMd = VOID_Content_Pipeline::contentEx($mdSameDir, $feedWidget, null, $settings);
 animAssertTrue(strpos($feedMd, 'src="https://static.himiku.com/2026/12/16/de9e0b40.webp#vwid=924&amp;vhei=518"') !== false, 'Feed 输出 Markdown 动图时直接使用原动图 URL');
+
+$feedShorthand = VOID_Content_Pipeline::contentEx($mdShorthand, $feedWidget, null, $settings);
+animAssertTrue(strpos($feedShorthand, 'src="https://static.himiku.com/2026/12/16/de9e0b40.webp#vwid=924&amp;vhei=518"') !== false, 'Feed 输出裸 &vposter 简写动图时直接使用原动图 URL');
 
 if ($failures > 0) {
     exit(1);
