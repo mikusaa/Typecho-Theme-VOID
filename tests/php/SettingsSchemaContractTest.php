@@ -74,14 +74,14 @@ function settingsContractDefaultToken($value)
 
 $expectedThemeKeys = array(
     'defaultBanner', 'indexBannerTitle', 'indexBannerSubtitle', 'colorScheme', 'indexStyle',
-    'reward', 'serifincontent', 'lazyload', 'enableMath', 'head', 'footer', 'pjax',
-    'pjaxreload', 'serviceworker', 'advance'
+    'reward', 'serifincontent', 'lazyload', 'enableMath', 'commentNotification', 'head', 'footer',
+    'pjax', 'pjaxreload', 'serviceworker', 'advance'
 );
 $expectedAdvancedKeys = array(
     'nav', 'name', 'buildTime', 'brandFont', 'desktopBannerHeight', 'mobileBannerHeight', 'twitterId',
     'weiboId', 'headerMode', 'headerModeMobile', 'defaultFontSize', 'useFiraCodeFont',
     'largePhotoSet', 'macStyleCodeBlock', 'lineNumbers', 'parseFigcaption', 'link',
-    'commentFoldThreshold', 'commentNotification'
+    'commentFoldThreshold'
 );
 $expectedFieldKeys = array(
     'excerpt', 'banner', 'bannerMeta', 'bannerSource', 'bannerStyle', 'bannerascover',
@@ -99,7 +99,7 @@ settingsContractAssertSame($expectedRetiredKeys, VOID_Settings_Schema::retiredKe
 
 $requiredDefinitionKeys = array(
     'source', 'default', 'type', 'normalizer', 'allowedValues', 'exposeToFrontend',
-    'retired', 'compatibilityFallback', 'form', 'includeInRuntime', 'documented'
+    'retired', 'compatibilityFallback', 'legacyAdvancedFallback', 'form', 'includeInRuntime', 'documented'
 );
 foreach (VOID_Settings_Schema::all() as $key => $definition) {
     settingsContractAssertSame(
@@ -211,6 +211,36 @@ settingsContractAssertSame(0, $mobile['headerMode'], '移动端使用已规范�
 Helper::$options = new SettingsContractOptions(array('pjax' => '0'));
 $pjaxDisabled = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));
 settingsContractAssertSame(false, $pjaxDisabled['pjax'], '显式关闭 PJAX 时保留用户选择');
+
+Helper::$options = new SettingsContractOptions(array(
+    'advance' => json_encode(array(
+        'commentNotification' => '请查看 [评论规则](/about)',
+        'head' => '<script>must not leak</script>'
+    ))
+));
+$legacyFallback = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));
+settingsContractAssertSame('请查看 [评论规则](/about)', $legacyFallback['commentNotification'], '主题未保存 commentNotification 时回退读取旧高级设置');
+settingsContractAssertSame('', $legacyFallback['head'], '未声明回退的普通主题键不会从高级 JSON 注入');
+
+Helper::$options = new SettingsContractOptions(array(
+    'commentNotification' => '新版 **后台设置**',
+    'advance' => json_encode(array('commentNotification' => '旧高级设置'))
+));
+$themeOverridesLegacy = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));
+settingsContractAssertSame('新版 **后台设置**', $themeOverridesLegacy['commentNotification'], '主题后台 commentNotification 优先于旧高级设置');
+
+Helper::$options = new SettingsContractOptions(array(
+    'commentNotification' => '',
+    'advance' => json_encode(array('commentNotification' => '旧高级设置'))
+));
+$themeExplicitlyCleared = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));
+settingsContractAssertSame('', $themeExplicitlyCleared['commentNotification'], '主题后台显式清空 commentNotification 后不再回退旧高级设置');
+
+Helper::$options = new SettingsContractOptions(array(
+    'advance' => json_encode(array('commentNotification' => array('invalid')))
+));
+$invalidLegacyFallback = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));
+settingsContractAssertSame('', $invalidLegacyFallback['commentNotification'], '旧高级设置中的非法 commentNotification 安全归一为空字符串');
 
 Helper::$options = new SettingsContractOptions(array('advance' => '{invalid json'));
 $invalidJson = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));

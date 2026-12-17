@@ -151,8 +151,9 @@ $this->widget('VOID_Widget_Comments_Archive', $parameter)->to($comments);
                     </div>
                     <div id="void-comment-emotes" class="comment-emotes" data-trigger="void-comment-emotes-trigger"></div>
                 </form>
-                <?php if(!empty($setting['commentNotification'])): ?>
-                    <p class="comment-notification notice"><?php echo Utils::formatCommentNotification($setting['commentNotification']); ?></p>
+                <?php $commentNotificationHtml = Utils::formatCommentNotification($setting['commentNotification']); ?>
+                <?php if($commentNotificationHtml !== ''): ?>
+                    <p class="comment-notification notice"><?php echo $commentNotificationHtml; ?></p>
                 <?php endif; ?>
                 <?php if ($commentSecurityTokenExpression !== null): ?>
                 <script>

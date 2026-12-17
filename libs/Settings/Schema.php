@@ -22,6 +22,7 @@ class VOID_Settings_Schema
             'normalizer' => $normalizer,
             'allowedValues' => $type === 'boolean' ? array(false, true) : null,
             'compatibilityFallback' => null,
+            'legacyAdvancedFallback' => false,
             'retired' => false,
             'exposeToFrontend' => false,
             'frontendKey' => null,
@@ -112,6 +113,15 @@ class VOID_Settings_Schema
                 'frontendKey' => 'enableMath',
                 'form' => array('element' => 'Radio', 'options' => array('0' => '不启用', '1' => '启用'), 'default' => '0', 'title' => '启用数学公式解析', 'description' => '是否启用数学公式解析（MathJax 4）。启用后仅在检测到公式的页面加载相关资源。')
             )),
+            'commentNotification' => self::entry('theme', '', 'string', 'raw', array(
+                'legacyAdvancedFallback' => true,
+                'form' => array(
+                    'element' => 'Textarea',
+                    'default' => '',
+                    'title' => '评论提示语',
+                    'description' => '显示在评论框下方的提示信息，留空不显示。支持换行，以及 Markdown 或 HTML 格式的加粗、斜体、删除线、行内代码与链接（链接仅接受 HTTP(S) 或站内相对地址）。'
+                )
+            )),
             'head' => self::entry('theme', '', 'string', 'raw', array(
                 'form' => array('element' => 'Textarea', 'default' => '', 'title' => 'head 标签输出内容', 'description' => '统计代码等。')
             )),
@@ -170,7 +180,6 @@ class VOID_Settings_Schema
             'parseFigcaption' => self::entry('advanced', true, 'boolean', 'boolean'),
             'link' => self::entry('advanced', array(), 'array', 'link'),
             'commentFoldThreshold' => self::entry('advanced', array(5, 1.5), 'tuple', 'commentFoldThreshold'),
-            'commentNotification' => self::entry('advanced', '', 'string', 'raw'),
 
             // Retired keys stay recognized so they can never re-enter runtime settings.
             'darkModeTime' => self::retired(),

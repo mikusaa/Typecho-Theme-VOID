@@ -28,6 +28,7 @@ type
 normalizer
 allowedValues
 compatibilityFallback
+legacyAdvancedFallback
 retired
 exposeToFrontend
 frontendKey
@@ -57,7 +58,9 @@ documented
 合并必须保持以下顺序和兼容边界：
 
 1. 公开主题设置是同名键的事实来源。高级 JSON 不能覆盖 `lazyload`、`head` 等已知
-   `theme` 键。
+   `theme` 键；仅对显式声明 `legacyAdvancedFallback` 的迁移键（如 `commentNotification`），
+   在主题设置尚未保存（`null`）时单向回退读取旧高级 JSON，一旦在主题后台保存（含显式清空）
+   即以主题设置为准。
 2. 已知高级键按 schema 的默认值、类型、normalizer、枚举和兼容回退处理。
 3. 高级 JSON 不是对象或无法解析时，使用全部已知高级设置的安全默认值。
 4. 未知高级键继续原样透传，供自定义模板或插件读取；它们不因此成为主题正式设置。

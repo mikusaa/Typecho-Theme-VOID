@@ -6,7 +6,9 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
 
 class SettingsFormOptions
 {
+    public $advance = null;
     public $colorScheme = '0';
+    public $commentNotification = null;
     public $themeUrl = 'https://example.test/usr/themes/VOID';
 
     public function __get($name)
@@ -185,6 +187,33 @@ foreach (array('theme' => $themeForm->items, 'field' => $fieldForm->items) as $s
 }
 
 settingsFormAssertSame('3', Helper::options()->colorScheme, 'themeConfig 使用 schema 兼容回退更新旧颜色选项');
+
+$legacyOptions = new SettingsFormOptions();
+$legacyOptions->advance = json_encode(array('commentNotification' => '请先阅读 [评论规则](/about)'));
+Helper::$options = $legacyOptions;
+$legacyThemeForm = new SettingsFormContainer();
+ob_start();
+themeConfig($legacyThemeForm);
+ob_end_clean();
+settingsFormAssertSame(
+    '请先阅读 [评论规则](/about)',
+    Helper::options()->commentNotification,
+    'themeConfig 在未保存主题 commentNotification 时自动回填旧高级设置'
+);
+
+$clearedOptions = new SettingsFormOptions();
+$clearedOptions->commentNotification = '';
+$clearedOptions->advance = json_encode(array('commentNotification' => '旧高级设置'));
+Helper::$options = $clearedOptions;
+$clearedThemeForm = new SettingsFormContainer();
+ob_start();
+themeConfig($clearedThemeForm);
+ob_end_clean();
+settingsFormAssertSame(
+    '',
+    Helper::options()->commentNotification,
+    'themeConfig 在已显式清空 commentNotification 时保持空值不回填'
+);
 
 $functionsSource = file_get_contents(dirname(__DIR__, 2) . '/functions.php');
 settingsFormAssertSame(true, strpos($functionsSource, 'function themeConfig($form)') !== false, '保留 Typecho themeConfig 全局入口');

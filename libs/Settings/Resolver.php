@@ -16,8 +16,9 @@ class VOID_Settings_Resolver
             $options = Helper::options();
         }
 
-        $theme = self::resolveTheme($options);
-        $advanced = self::resolveAdvanced($options);
+        $decodedAdvanced = self::decodeAdvanced($options);
+        $theme = self::resolveTheme($options, $decodedAdvanced);
+        $advanced = self::resolveAdvanced($decodedAdvanced);
         $settings = array_merge($theme, $advanced);
 
         if (self::isMobile($context) && array_key_exists('headerModeMobile', $advanced)) {
@@ -32,7 +33,32 @@ class VOID_Settings_Resolver
         return $settings;
     }
 
-    private static function resolveTheme($options)
+    /**
+     * Reads a migrated theme setting from legacy advance JSON when explicitly allowed by schema.
+     */
+    public static function resolveLegacyAdvancedValue($options, $key)
+    {
+        $definition = VOID_Settings_Schema::definition($key);
+        if (!is_array($definition) || empty($definition['legacyAdvancedFallback'])) {
+            return null;
+        }
+
+        $decoded = self::decodeAdvanced($options);
+        if (!is_array($decoded) || !array_key_exists($key, $decoded)) {
+            return null;
+        }
+
+        return self::normalize($decoded[$key], $definition);
+    }
+
+    private static function decodeAdvanced($options)
+    {
+        $raw = self::optionValue($options, 'advance');
+        $decoded = is_string($raw) ? json_decode($raw, true) : null;
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private static function resolveTheme($options, $decodedAdvanced = null)
     {
         $settings = array();
         foreach (VOID_Settings_Schema::forSource('theme', false) as $key => $definition) {
@@ -41,6 +67,12 @@ class VOID_Settings_Resolver
             }
 
             $value = self::optionValue($options, $key);
+            if (null === $value
+                && !empty($definition['legacyAdvancedFallback'])
+                && is_array($decodedAdvanced)
+                && array_key_exists($key, $decodedAdvanced)) {
+                $value = $decodedAdvanced[$key];
+            }
             if (null === $value || $value === '') {
                 $value = $definition['default'];
             }
@@ -49,7 +81,7 @@ class VOID_Settings_Resolver
         return $settings;
     }
 
-    private static function resolveAdvanced($options)
+    private static function resolveAdvanced($decoded)
     {
         $definitions = VOID_Settings_Schema::forSource('advanced', false);
         $settings = array();
@@ -59,8 +91,6 @@ class VOID_Settings_Resolver
             }
         }
 
-        $raw = self::optionValue($options, 'advance');
-        $decoded = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($decoded)) {
             return $settings;
         }
