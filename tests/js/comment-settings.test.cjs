@@ -843,22 +843,30 @@ test('reply form is placed after the trigger block and restored on cancel', () =
     const textarea = new FakeDomNode('textarea');
     const comment = new FakeDomNode('div', 'comment-12');
     const content = new FakeDomNode('div');
+    const author = new FakeDomNode('cite');
+    const replyTarget = new FakeDomNode('strong');
     const trigger = new FakeDomNode('a');
     const thread = new FakeDomNode('div');
     const cancel = new FakeDomNode('a', 'cancel-comment-reply-link');
     const preserved = [];
     const layoutEvents = [];
 
+    content.classList.add('comment-content-wrap');
+    author.classList.add('fn');
+    author.textContent = '小初';
+    replyTarget.classList.add('comment-reply-target');
     textarea.name = 'text';
     textarea.focus = (options) => {
         textarea.focused = true;
         textarea.focusOptions = options;
         layoutEvents.push('focus');
     };
+    content.appendChild(author);
     content.appendChild(trigger);
     comment.appendChild(content);
     comment.appendChild(thread);
     form.appendChild(textarea);
+    response.appendChild(replyTarget);
     response.appendChild(form);
     container.appendChild(response);
     [response, comment, cancel].forEach((node) => nodes.set(node.id, node));
@@ -911,6 +919,8 @@ test('reply form is placed after the trigger block and restored on cancel', () =
     assert.deepEqual(comment.children, [content, response, thread]);
     assert.equal(form.querySelector('input[name="parent"]').value, '12');
     assert.equal(form.querySelector('input[name="parent"]').getAttribute('value'), '12');
+    assert.equal(response.classList.contains('is-inline-reply'), true);
+    assert.equal(replyTarget.textContent, '@小初');
     assert.equal(textarea.focused, true);
     assert.equal(textarea.focusOptions.preventScroll, true);
     assert.equal(cancel.style.display, '');
@@ -920,6 +930,8 @@ test('reply form is placed after the trigger block and restored on cancel', () =
     ajaxComment.restoreReplyForm();
     assert.equal(container.children[0], response);
     assert.equal(form.querySelector('input[name="parent"]'), null);
+    assert.equal(response.classList.contains('is-inline-reply'), false);
+    assert.equal(replyTarget.textContent, '');
     assert.equal(cancel.style.display, 'none');
     assert.deepEqual(preserved, [comment, comment]);
 });
@@ -1039,4 +1051,134 @@ test('TypechoComment compatibility facade never replaces a plugin implementation
     fallbackAjaxComment.ensureTypechoCommentFacade();
     assert.equal(typeof fallbackWindow.TypechoComment.reply, 'function');
     assert.equal(typeof fallbackWindow.TypechoComment.cancelReply, 'function');
+});
+
+test('composer cat follows focus, email sneak-peek, reduced motion, and PJAX cleanup', () => {
+    const timers = new Map();
+    let nextTimerId = 1;
+    let reducedMotion = false;
+    let activeElement = null;
+
+    const form = new FakeDomNode('form', 'comment-form');
+    const textarea = new FakeDomNode('textarea', 'textarea');
+    const mailInput = new FakeDomNode('input', 'mail');
+    const emoteTrigger = new FakeDomNode('button', 'void-comment-emotes-trigger');
+    const cat = new FakeDomNode('div');
+    cat.classList.add('comment-cat');
+    cat.setAttribute('data-pose', 'idle');
+
+    form.removeEventListener = function (name, listener) {
+        const list = this.listeners.get(name) || [];
+        this.listeners.set(name, list.filter((item) => item !== listener));
+    };
+    form.dispatch = function (name, event = {}) {
+        event.type = name;
+        (this.listeners.get(name) || []).slice().forEach((listener) => listener.call(this, event));
+    };
+
+    form.appendChild(textarea);
+    form.appendChild(mailInput);
+    form.appendChild(emoteTrigger);
+    form.appendChild(cat);
+
+    const document = {
+        get activeElement() {
+            return activeElement;
+        },
+        documentElement: {
+            contains(node) {
+                return node === form;
+            }
+        },
+        querySelector(selector) {
+            return selector === '#comment-form' ? form : null;
+        }
+    };
+
+    const window = {
+        clearTimeout(id) {
+            timers.delete(id);
+        },
+        matchMedia(query) {
+            return {
+                matches: query === '(prefers-reduced-motion: reduce)' && reducedMotion
+            };
+        },
+        setTimeout(fn, delay) {
+            const id = nextTimerId++;
+            timers.set(id, { delay, fn });
+            return id;
+        }
+    };
+
+    const flushTimersByDelay = (delay) => {
+        for (const [id, entry] of Array.from(timers.entries())) {
+            if (entry.delay === delay) {
+                timers.delete(id);
+                entry.fn();
+            }
+        }
+    };
+
+    const ajaxComment = loadAjaxComment(null, document, window);
+
+    ajaxComment.bindComposerCat();
+    ajaxComment.bindComposerCat();
+    assert.equal(form.listeners.get('focusin').length, 1);
+    assert.equal(cat.getAttribute('data-pose'), 'idle');
+    assert.equal(timers.size, 0);
+
+    // Focusing textarea transitions cat to peek and typing taps paws
+    activeElement = textarea;
+    form.dispatch('focusin', { target: textarea });
+    assert.equal(cat.getAttribute('data-pose'), 'peek');
+    form.dispatch('input', { target: textarea });
+    assert.equal(cat.classList.contains('is-tap-right'), true);
+    flushTimersByDelay(140);
+    assert.equal(cat.classList.contains('is-tap-right'), false);
+
+    // Focusing email with sneakChance = 0 stays polite
+    ajaxComment.composerCatSneakChance = 0;
+    activeElement = mailInput;
+    form.dispatch('focusin', { target: mailInput });
+    assert.equal(cat.getAttribute('data-pose'), 'polite');
+    assert.equal(timers.size, 0);
+
+    // Focusing email with sneakChance = 1 starts polite then transitions to sneak
+    ajaxComment.composerCatSneakChance = 1;
+    form.dispatch('focusin', { target: mailInput });
+    assert.equal(cat.getAttribute('data-pose'), 'polite');
+    flushTimersByDelay(ajaxComment.composerCatSneakDelay);
+    assert.equal(cat.getAttribute('data-pose'), 'sneak');
+
+    // Reduced motion switches directly without decorative delay or keystroke tap
+    reducedMotion = true;
+    activeElement = textarea;
+    form.dispatch('focusin', { target: textarea });
+    assert.equal(cat.getAttribute('data-pose'), 'peek');
+    assert.equal(timers.size, 0);
+    form.dispatch('input', { target: textarea });
+    assert.equal(cat.classList.contains('is-tap-left'), false);
+    assert.equal(cat.classList.contains('is-tap-right'), false);
+    activeElement = mailInput;
+    form.dispatch('focusin', { target: mailInput });
+    assert.equal(cat.getAttribute('data-pose'), 'sneak');
+    assert.equal(timers.size, 0);
+
+    // Leaving inputs while emote drawer is open keeps cat peeking
+    reducedMotion = false;
+    activeElement = null;
+    emoteTrigger.setAttribute('aria-expanded', 'true');
+    form.dispatch('focusout', { target: mailInput });
+    flushTimersByDelay(0);
+    assert.equal(cat.getAttribute('data-pose'), 'peek');
+
+    // PJAX replace unbinds all listeners, cancels timers, and resets pose to idle
+    ajaxComment.beforePjaxReplace();
+    assert.equal(form.listeners.get('focusin').length, 0);
+    assert.equal(form.listeners.get('focusout').length, 0);
+    assert.equal(form.listeners.get('input').length, 0);
+    assert.equal(form.listeners.get('click').length, 0);
+    assert.equal(timers.size, 0);
+    assert.equal(cat.getAttribute('data-pose'), 'idle');
 });

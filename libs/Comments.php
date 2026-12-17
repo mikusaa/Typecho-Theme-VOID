@@ -132,49 +132,51 @@ class VOID_Widget_Comments_Archive extends \Widget\Comments\Archive
     echo $commentClass;
 ?>">
     <div class="comment-content-wrap">
-        <div class="comment-meta">
-            <div class="comment-author">
-                <span class="comment-avatar<?php echo $avatarClass; ?>"><?php $comments->gravatar($singleCommentOptions->avatarSize, $singleCommentOptions->defaultAvatar); ?></span>
-                <b><cite class="fn"><?php $singleCommentOptions->beforeAuthor();
-                $comments->author();
-                $singleCommentOptions->afterAuthor(); ?></cite></b><span><?php echo $parentLabel; ?></span>
+        <span class="comment-avatar<?php echo $avatarClass; ?>"><?php $comments->gravatar($singleCommentOptions->avatarSize, $singleCommentOptions->defaultAvatar); ?></span>
+        <div class="comment-main">
+            <div class="comment-meta">
+                <div class="comment-author">
+                    <b><cite class="fn"><?php $singleCommentOptions->beforeAuthor();
+                    $comments->author();
+                    $singleCommentOptions->afterAuthor(); ?></cite></b><span><?php echo $parentLabel; ?></span>
+                </div>
+                <a class="comment-time" href="<?php $comments->permalink(); ?>"><time datetime="<?php $comments->date('c'); ?>"><?php $singleCommentOptions->beforeDate();
+                $comments->date($singleCommentOptions->dateFormat);
+                $singleCommentOptions->afterDate(); ?></time></a>
+                <?php if ('waiting' == $comments->status) { ?>
+                <em class="comment-awaiting-moderation"><?php $singleCommentOptions->commentStatus(); ?></em>
+                <?php } ?>
             </div>
-        </div>
-        <div class="comment-content yue">
-            <?php if ($isFolded) { ?>
-                <span class="fold">[该评论已被自动折叠 | <a no-pjax target="_self" href="javascript:void(0)"
-                onclick="VOID_Vote.toggleFoldComment(<?php echo $comments->coid; ?>, this)">点击展开</a>]</span>
-            <?php }?>
-            <div class="comment-content-inner"><?php echo Contents::parseBiaoQing($comments->content); ?></div>
-        </div>
-        <div class="comment-actions">
-            <a href="<?php $comments->permalink(); ?>"><time datetime="<?php $comments->date('c'); ?>"><?php $singleCommentOptions->beforeDate();
-            $comments->date($singleCommentOptions->dateFormat);
-            $singleCommentOptions->afterDate(); ?></time></a>
-            <?php if ('waiting' == $comments->status) { ?>
-            <em class="comment-awaiting-moderation"><?php $singleCommentOptions->commentStatus(); ?></em>
-            <?php } ?>
-            <?php if ($setting['VOIDPlugin']) { ?>
-            <a no-pjax target="_self" class="comment-vote vote-button"
-                href="javascript:void(0)"
-                onclick="VOID_Vote.vote(this)"
-                data-item-id="<?php echo $comments->coid;?>"
-                data-type="up"
-                data-table="comment"
-            ><i class="voidicon-thumbs-up"></i> <span class="value"><?php echo $metaArr['likes']?></span>
-            </a>
-            <a no-pjax target="_self" class="comment-vote vote-button"
-                href="javascript:void(0)"
-                onclick="VOID_Vote.vote(this)"
-                data-item-id="<?php echo $comments->coid;?>"
-                data-type="down"
-                data-table="comment"
-            ><i class="voidicon-thumbs-down"></i> <span class="value"><?php echo $metaArr['dislikes']?></span>
-            </a>
-            <?php } ?>
-            <span class="comment-reply">
-                <?php $comments->reply($singleCommentOptions->replyWord); ?>
-            </span>
+            <div class="comment-content yue">
+                <?php if ($isFolded) { ?>
+                    <span class="fold">[该评论已被自动折叠 | <a no-pjax target="_self" href="javascript:void(0)"
+                    onclick="VOID_Vote.toggleFoldComment(<?php echo $comments->coid; ?>, this)">点击展开</a>]</span>
+                <?php } ?>
+                <div class="comment-content-inner"><?php echo Contents::parseBiaoQing($comments->content); ?></div>
+            </div>
+            <div class="comment-actions">
+                <?php if ($setting['VOIDPlugin']) { ?>
+                <a no-pjax target="_self" class="comment-vote vote-button"
+                    href="javascript:void(0)"
+                    onclick="VOID_Vote.vote(this)"
+                    data-item-id="<?php echo $comments->coid; ?>"
+                    data-type="up"
+                    data-table="comment"
+                    aria-label="赞同"
+                ><i class="voidicon-thumbs-up" aria-hidden="true"></i><span class="value" data-count="<?php echo (int) $metaArr['likes']; ?>"><?php echo $metaArr['likes']; ?></span></a>
+                <a no-pjax target="_self" class="comment-vote vote-button"
+                    href="javascript:void(0)"
+                    onclick="VOID_Vote.vote(this)"
+                    data-item-id="<?php echo $comments->coid; ?>"
+                    data-type="down"
+                    data-table="comment"
+                    aria-label="反对"
+                ><i class="voidicon-thumbs-down" aria-hidden="true"></i><span class="value" data-count="<?php echo (int) $metaArr['dislikes']; ?>"><?php echo $metaArr['dislikes']; ?></span></a>
+                <?php } ?>
+                <span class="comment-reply">
+                    <?php $comments->reply($singleCommentOptions->replyWord); ?>
+                </span>
+            </div>
         </div>
     </div>
     <?php if ($comments->children) { ?>

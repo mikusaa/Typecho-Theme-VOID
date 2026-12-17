@@ -414,6 +414,7 @@ test('vote 200 keeps the JSON request, cookie lifetime, count, and duplicate gua
     await pending;
     assert.equal(button.classList.contains('done'), true);
     assert.equal(value.textContent, '8');
+    assert.equal(value.getAttribute('data-count'), '8');
     assert.deepEqual(runtime.cookieWrites, [{
         lifetime: 3600 * 24 * 90,
         name: 'void_vote_content_up',

@@ -92,7 +92,11 @@ var VOID_Vote = {
                     if (value) {
                         var current = parseInt(value.textContent, 10);
                         if (!isNaN(current)) {
-                            value.textContent = current + 1;
+                            var next = current + 1;
+                            value.textContent = next;
+                            if (typeof value.setAttribute === 'function') {
+                                value.setAttribute('data-count', String(next));
+                            }
                         }
                     }
                     break;

@@ -448,14 +448,63 @@ test('keyboard navigation follows the measured columns in the wide text grid', (
     assert.equal(document.activeElement, picker.tileButtons[2]);
 });
 
-test('emoticon CSS keeps wide tiles on a single line', () => {
+test('emoticon CSS renders flex-wrap pills on a single line', () => {
     const css = fs.readFileSync(
         path.resolve(__dirname, '../../assets/libs/emotes/emote-picker.css'),
         'utf8'
     );
 
-    assert.match(css, /\.void-emotes-grid\.void-emotes-grid--emoticon\s*\{[^}]*minmax\(156px, 1fr\)[^}]*grid-auto-rows:\s*56px/s);
+    assert.match(css, /\.void-emotes-grid\.void-emotes-grid--emoticon\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap/s);
     assert.match(css, /\.void-emotes-grid--emoticon \.void-emotes-tile--text span\s*\{[^}]*line-height:\s*1\.35[^}]*overflow-wrap:\s*normal[^}]*white-space:\s*nowrap/s);
+    assert.match(css, /html\[data-typecho-theme="dark"\] \.void-emotes-host/);
+});
+
+test('top bar groups tabs and header together with compact labels and flex-row arrow navigation', () => {
+    const { window, document, Element } = loadPickerEnvironment();
+    const picker = window.VoidEmotes.mount({
+        container: new Element('div'),
+        target: new Element('textarea'),
+        mode: 'inline'
+    });
+
+    assert.equal(picker.panel.children[0], picker.bar);
+    assert.equal(picker.bar.children[0], picker.navigation);
+    assert.equal(picker.bar.children[1], picker.header);
+
+    picker.index = {
+        tabs: [
+            { id: 'recent', label: '最近使用', type: 'virtual', icon: { symbol: 'history' } },
+            { id: 'bangumi', label: 'Bangumi 娘', type: 'image', icon: { poster: 'bangumi/poster/053.webp' } },
+            { id: 'kaomoji', label: '颜文字', type: 'emoticon', icon: { text: 'OωO' } }
+        ]
+    };
+    picker.renderTabs();
+    assert.equal(picker.tabButtons[0].children[1].textContent, '最近');
+    assert.equal(picker.tabButtons[1].children[1].textContent, 'Bangumi');
+    assert.equal(picker.tabButtons[2].children[1].textContent, '颜文字');
+
+    const items = Array.from({ length: 5 }, (_, index) => ({
+        id: String(index + 1),
+        label: `颜文字 ${index + 1}`,
+        value: `(${index + 1})`
+    }));
+    picker.currentPack = 'kaomoji';
+    picker.renderItems(items);
+    const geometry = [
+        { offsetTop: 0, offsetLeft: 0, offsetWidth: 80 },
+        { offsetTop: 0, offsetLeft: 90, offsetWidth: 140 },
+        { offsetTop: 0, offsetLeft: 240, offsetWidth: 80 },
+        { offsetTop: 40, offsetLeft: 0, offsetWidth: 160 },
+        { offsetTop: 40, offsetLeft: 170, offsetWidth: 150 }
+    ];
+    picker.tileButtons.forEach((button, index) => Object.assign(button, geometry[index]));
+
+    picker.tileButtons[2].focus();
+    picker.handleGridKeydown({ key: 'ArrowDown', preventDefault: () => {} });
+    assert.equal(document.activeElement, picker.tileButtons[4]);
+
+    picker.handleGridKeydown({ key: 'ArrowUp', preventDefault: () => {} });
+    assert.equal(document.activeElement, picker.tileButtons[2]);
 });
 
 test('recent entries are deduplicated by pack and id and capped at 20', () => {
@@ -794,4 +843,43 @@ test('destroying one animation controller releases global slots', () => {
     assert.equal(loaders.slice(0, 4).every((loader) => loader.onload === null), true);
     assert.equal(waitingImages.every((image) =>
         image.getAttribute('data-void-emote-animation') === 'loading'), true);
+});
+
+test('wide desktop grids keep rendering batches past viewport height so all emotes remain reachable', () => {
+    const { window, Element } = loadPickerEnvironment();
+    const picker = window.VoidEmotes.mount({
+        container: new Element('div'),
+        target: new Element('textarea'),
+        mode: 'inline'
+    });
+
+    const items = Array.from({ length: 97 }, (_, index) => ({
+        id: String(index + 1).padStart(3, '0'),
+        label: `Bangumi ${index + 1}`,
+        token: `:bgm(${String(index + 1).padStart(3, '0')})`,
+        poster: `poster/${String(index + 1).padStart(3, '0')}.webp`
+    }));
+
+    // Simulate desktop 820px compact grid: 15 tiles/row, 48px row height, 3px gap, 16px vertical padding, 204px viewport
+    Object.defineProperty(picker.grid, 'clientHeight', { value: 204, configurable: true });
+    Object.defineProperty(picker.grid, 'scrollHeight', {
+        get() {
+            const rows = Math.ceil(picker.tileButtons.length / 15);
+            return rows > 0 ? 16 + rows * 48 + (rows - 1) * 3 : 0;
+        },
+        configurable: true
+    });
+
+    picker.currentPack = 'bangumi';
+    picker.renderItems(items);
+
+    // 32 tiles only occupy 166px (<= 204px), so fillViewport must advance past 204px + 160px margin
+    assert.ok(picker.tileButtons.length > 32, 'should render more than one batch when first batch does not overflow');
+    assert.ok(picker.grid.scrollHeight > picker.grid.clientHeight, 'grid must become scrollable');
+    assert.equal(picker.tileButtons.length, 96);
+
+    // Scrolling near bottom loads the remaining item up to 97
+    picker.grid.scrollTop = picker.grid.scrollHeight - picker.grid.clientHeight;
+    picker.grid.dispatchEvent({ type: 'scroll' });
+    assert.equal(picker.tileButtons.length, 97);
 });

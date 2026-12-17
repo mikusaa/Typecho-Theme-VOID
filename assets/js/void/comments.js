@@ -33,6 +33,10 @@ var AjaxComment = {
     submitToken: null,
     submitGeneration: 0,
     submitTimer: null,
+    composerCatForm: null,
+    composerCatCleanup: null,
+    composerCatSneakChance: 0.3,
+    composerCatSneakDelay: 520,
     // 覆盖请求发出到响应正文读完的整个过程。
     submitTimeout: 15000,
 
@@ -147,6 +151,7 @@ var AjaxComment = {
     beforePjaxReplace: function () {
         AjaxComment.destroyAntiSpamToken();
         AjaxComment.unbindSubmit();
+        AjaxComment.unbindComposerCat();
     },
 
     getDirectChild: function (root, node) {
@@ -191,6 +196,42 @@ var AjaxComment = {
             return;
         }
         callback();
+    },
+
+    getReplyTargetName: function (comment) {
+        var wrap;
+        var author;
+
+        if (!comment) {
+            return '';
+        }
+
+        wrap = AjaxComment.getDirectElement(comment, '.comment-content-wrap') || comment;
+        author = typeof wrap.querySelector === 'function' ? wrap.querySelector('.fn') : null;
+        return author ? String(author.textContent || '').trim() : '';
+    },
+
+    syncReplyTargetBar: function (response, comment) {
+        var isInline;
+        var target;
+        var name;
+
+        if (!response) {
+            return;
+        }
+
+        isInline = !!comment;
+        if (response.classList && typeof response.classList.toggle === 'function') {
+            response.classList.toggle('is-inline-reply', isInline);
+        }
+
+        target = typeof response.querySelector === 'function'
+            ? response.querySelector('.comment-reply-target')
+            : null;
+        if (target) {
+            name = isInline ? AjaxComment.getReplyTargetName(comment) : '';
+            target.textContent = name ? '@' + name : '';
+        }
     },
 
     moveReplyForm: function (commentId, coid, trigger) {
@@ -243,6 +284,7 @@ var AjaxComment = {
             if (cancel) {
                 cancel.style.display = '';
             }
+            AjaxComment.syncReplyTargetBar(response, comment);
         });
 
         textarea = response.querySelector('textarea[name="text"]');
@@ -269,6 +311,7 @@ var AjaxComment = {
             if (cancel) {
                 cancel.style.display = 'none';
             }
+            AjaxComment.syncReplyTargetBar(response, null);
         });
         return false;
     },
@@ -568,22 +611,26 @@ var AjaxComment = {
 
     syncReplyTriggerState: function () {
         var coid = AjaxComment.getCurrentReplyCoid();
+        var response = document.querySelector(AjaxComment.respond);
         var trigger;
         var commentId;
 
         if (!coid) {
             AjaxComment.resetReplyTriggerState();
+            AjaxComment.syncReplyTargetBar(response, null);
             return;
         }
 
         trigger = AjaxComment.findReplyTriggerByCoid(coid);
         if (!trigger) {
             AjaxComment.resetReplyTriggerState();
+            AjaxComment.syncReplyTargetBar(response, null);
             return;
         }
 
         commentId = String(trigger.getAttribute('data-comment-id') || AjaxComment.resolveCommentTarget(trigger));
         AjaxComment.activateReplyTrigger(trigger, commentId, coid);
+        AjaxComment.syncReplyTargetBar(response, commentId ? document.getElementById(commentId) : null);
     },
 
     handleReplyClick: function (commentId, coid, trigger) {
@@ -1616,6 +1663,236 @@ var AjaxComment = {
         form.addEventListener('submit', AjaxComment.submitHandler);
     },
 
+    unbindComposerCat: function () {
+        if (typeof AjaxComment.composerCatCleanup === 'function') {
+            AjaxComment.composerCatCleanup();
+        }
+        AjaxComment.composerCatCleanup = null;
+        AjaxComment.composerCatForm = null;
+    },
+
+    bindComposerCat: function () {
+        var form = document.querySelector(AjaxComment.commentForm);
+        var cat = form && typeof form.querySelector === 'function'
+            ? form.querySelector('.comment-cat')
+            : null;
+        var tapSide = 0;
+        var tapTimer = null;
+        var sneakTimer = null;
+        var blinkTimer = null;
+        var blinkResetTimer = null;
+        var blurTimer = null;
+        var destroyed = false;
+
+        if (AjaxComment.composerCatForm === form && AjaxComment.composerCatCleanup) {
+            return;
+        }
+        if (AjaxComment.composerCatForm || AjaxComment.composerCatCleanup) {
+            AjaxComment.unbindComposerCat();
+        }
+        if (!form || !cat || typeof form.addEventListener !== 'function') {
+            return;
+        }
+
+        function isReducedMotion() {
+            return typeof window.matchMedia === 'function'
+                && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        }
+
+        function clearBlinkTimers() {
+            if (blinkTimer !== null) {
+                window.clearTimeout(blinkTimer);
+                blinkTimer = null;
+            }
+            if (blinkResetTimer !== null) {
+                window.clearTimeout(blinkResetTimer);
+                blinkResetTimer = null;
+            }
+            cat.classList.remove('is-blinking');
+        }
+
+        function clearTapTimer() {
+            if (tapTimer !== null) {
+                window.clearTimeout(tapTimer);
+                tapTimer = null;
+            }
+            cat.classList.remove('is-tap-left', 'is-tap-right');
+        }
+
+        function clearSneakTimer() {
+            if (sneakTimer !== null) {
+                window.clearTimeout(sneakTimer);
+                sneakTimer = null;
+            }
+        }
+
+        function clearBlurTimer() {
+            if (blurTimer !== null) {
+                window.clearTimeout(blurTimer);
+                blurTimer = null;
+            }
+        }
+
+        function scheduleBlink() {
+            clearBlinkTimers();
+            if (destroyed || isReducedMotion() || cat.getAttribute('data-pose') !== 'peek') {
+                return;
+            }
+            blinkTimer = window.setTimeout(function () {
+                blinkTimer = null;
+                if (destroyed || isReducedMotion() || cat.getAttribute('data-pose') !== 'peek') {
+                    return;
+                }
+                cat.classList.add('is-blinking');
+                blinkResetTimer = window.setTimeout(function () {
+                    blinkResetTimer = null;
+                    cat.classList.remove('is-blinking');
+                    scheduleBlink();
+                }, 130);
+            }, 3600 + Math.floor(Math.random() * 2600));
+        }
+
+        function setPose(pose) {
+            var previous = cat.getAttribute('data-pose');
+
+            cat.setAttribute('data-pose', pose);
+            if (pose !== 'peek') {
+                clearTapTimer();
+                clearBlinkTimers();
+                return;
+            }
+            if (previous !== 'peek') {
+                scheduleBlink();
+            }
+        }
+
+        function triggerTap() {
+            if (destroyed || isReducedMotion() || cat.getAttribute('data-pose') !== 'peek') {
+                return;
+            }
+            cat.classList.remove('is-tap-left', 'is-tap-right');
+            tapSide = 1 - tapSide;
+            cat.classList.add(tapSide === 0 ? 'is-tap-left' : 'is-tap-right');
+            if (tapTimer !== null) {
+                window.clearTimeout(tapTimer);
+            }
+            tapTimer = window.setTimeout(function () {
+                tapTimer = null;
+                cat.classList.remove('is-tap-left', 'is-tap-right');
+            }, 140);
+        }
+
+        function enterEmailPose(mailInput) {
+            var willSneak = Math.random() < AjaxComment.composerCatSneakChance;
+
+            clearSneakTimer();
+            setPose('polite');
+            if (!willSneak) {
+                return;
+            }
+            if (isReducedMotion()) {
+                setPose('sneak');
+                return;
+            }
+            sneakTimer = window.setTimeout(function () {
+                sneakTimer = null;
+                if (destroyed || !document.documentElement.contains(form)) {
+                    return;
+                }
+                if (document.activeElement === mailInput) {
+                    setPose('sneak');
+                }
+            }, AjaxComment.composerCatSneakDelay);
+        }
+
+        function syncPose() {
+            var active = document.activeElement;
+            var mailInput = form.querySelector('#mail');
+            var emoteTrigger = form.querySelector('#void-comment-emotes-trigger');
+            var emoteOpen = !!(emoteTrigger && emoteTrigger.getAttribute('aria-expanded') === 'true');
+
+            clearSneakTimer();
+            if (destroyed) {
+                return;
+            }
+            if (mailInput && active === mailInput) {
+                enterEmailPose(mailInput);
+                return;
+            }
+            if ((active && typeof form.contains === 'function' && form.contains(active)) || emoteOpen) {
+                setPose('peek');
+                return;
+            }
+            setPose('idle');
+        }
+
+        function onFocusIn() {
+            clearBlurTimer();
+            syncPose();
+        }
+
+        function onFocusOut() {
+            clearBlurTimer();
+            blurTimer = window.setTimeout(function () {
+                blurTimer = null;
+                syncPose();
+            }, 0);
+        }
+
+        function onInput(event) {
+            var target = event && event.target;
+
+            if (!target || target.id !== 'textarea') {
+                return;
+            }
+            if (cat.getAttribute('data-pose') !== 'peek') {
+                setPose('peek');
+            }
+            triggerTap();
+        }
+
+        function onClick(event) {
+            var target = event && event.target && event.target.nodeType === 3
+                ? event.target.parentElement
+                : (event && event.target);
+
+            if (!target || typeof target.closest !== 'function') {
+                return;
+            }
+            if (target.closest('#void-comment-emotes-trigger, .void-emotes-close')) {
+                clearBlurTimer();
+                blurTimer = window.setTimeout(function () {
+                    blurTimer = null;
+                    syncPose();
+                }, 0);
+            }
+        }
+
+        function cleanup() {
+            if (destroyed) {
+                return;
+            }
+            destroyed = true;
+            clearTapTimer();
+            clearSneakTimer();
+            clearBlinkTimers();
+            clearBlurTimer();
+            form.removeEventListener('focusin', onFocusIn);
+            form.removeEventListener('focusout', onFocusOut);
+            form.removeEventListener('input', onInput);
+            form.removeEventListener('click', onClick);
+            cat.setAttribute('data-pose', 'idle');
+        }
+
+        form.addEventListener('focusin', onFocusIn);
+        form.addEventListener('focusout', onFocusOut);
+        form.addEventListener('input', onInput);
+        form.addEventListener('click', onClick);
+        AjaxComment.composerCatForm = form;
+        AjaxComment.composerCatCleanup = cleanup;
+        syncPose();
+    },
+
     init: function () {
         AjaxComment.ensureTypechoCommentFacade();
         AjaxComment.bindPager();
@@ -1623,5 +1900,6 @@ var AjaxComment = {
         AjaxComment.bindClick();
         AjaxComment.syncThreadFocusFromHash();
         AjaxComment.bindSubmit();
+        AjaxComment.bindComposerCat();
     }
 };

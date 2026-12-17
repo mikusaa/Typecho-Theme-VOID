@@ -13,6 +13,18 @@
     var animationActive = 0;
     var animationPumping = false;
 
+    var SHORT_TAB_LABELS = {
+        recent: '最近',
+        bangumi: 'Bangumi'
+    };
+
+    function getTabLabel(pack) {
+        if (!pack) {
+            return '';
+        }
+        return SHORT_TAB_LABELS[pack.id] || pack.label || '';
+    }
+
     function asElement(value) {
         if (!value) {
             return null;
@@ -450,6 +462,10 @@
         this.panel.setAttribute('aria-label', '表情选择器');
         this.panel.hidden = true;
 
+        var bar = document.createElement('div');
+        bar.className = 'void-emotes-bar';
+        this.bar = bar;
+
         var header = document.createElement('div');
         header.className = 'void-emotes-header';
         this.header = header;
@@ -487,9 +503,11 @@
         this.liveRegion.className = 'void-emotes-visually-hidden';
         this.liveRegion.setAttribute('aria-live', 'polite');
 
-        this.panel.appendChild(header);
+        bar.appendChild(this.navigation);
+        bar.appendChild(header);
+
+        this.panel.appendChild(bar);
         this.panel.appendChild(this.grid);
-        this.panel.appendChild(this.navigation);
         this.panel.appendChild(this.liveRegion);
         this.container.appendChild(this.panel);
     };
@@ -517,10 +535,13 @@
             }
         });
         this.listen(this.grid, 'scroll', function () {
-            if (self.grid.scrollHeight - self.grid.scrollTop - self.grid.clientHeight < 160) {
-                self.renderMore();
-            }
+            self.fillViewport();
         }, { passive: true });
+        this.listen(window, 'resize', function () {
+            if (self.isOpen) {
+                self.fillViewport();
+            }
+        });
         this.listen(this.grid, 'click', function (event) {
             var button = event.target;
             while (button && button !== self.grid && !button.classList.contains('void-emotes-tile')) {
@@ -623,7 +644,7 @@
 
         var rect = this.trigger.getBoundingClientRect();
         var panelWidth = Math.min(420, Math.max(280, window.innerWidth - 16));
-        var panelHeight = Math.min(286, Math.max(180, window.innerHeight - 16));
+        var panelHeight = Math.min(264, Math.max(180, window.innerHeight - 16));
         var below = window.innerHeight - rect.bottom;
         var above = rect.top;
         var openBelow = below >= panelHeight + 8 || below >= above;
@@ -738,6 +759,13 @@
             button.setAttribute('title', pack.label);
             button.setAttribute('data-pack', pack.id);
             button.appendChild(self.createIcon(pack.icon, 'void-emotes-tab__icon'));
+            var labelText = getTabLabel(pack);
+            if (labelText) {
+                var label = document.createElement('span');
+                label.className = 'void-emotes-tab__label';
+                label.textContent = labelText;
+                button.appendChild(label);
+            }
             self.listen(button, 'click', function () {
                 self.selectPack(pack.id);
             });
@@ -991,6 +1019,25 @@
         }
 
         this.renderMore();
+        this.fillViewport();
+    };
+
+    Picker.prototype.fillViewport = function () {
+        var clientHeight = Number(this.grid.clientHeight) || 0;
+        var before;
+
+        if (clientHeight <= 0) {
+            return;
+        }
+
+        while (this.renderedCount < this.currentItems.length
+            && this.grid.scrollHeight - this.grid.scrollTop - clientHeight < 160) {
+            before = this.renderedCount;
+            this.renderMore();
+            if (this.renderedCount === before) {
+                break;
+            }
+        }
     };
 
     Picker.prototype.renderMore = function () {
@@ -1124,6 +1171,50 @@
         return columns;
     };
 
+    Picker.prototype.findVerticalNeighbor = function (current, direction) {
+        var tiles = this.tileButtons;
+        var currentTile = tiles[current];
+        if (!currentTile
+            || typeof currentTile.offsetTop !== 'number'
+            || typeof currentTile.offsetLeft !== 'number') {
+            return null;
+        }
+
+        var rows = [];
+        var currentRowIndex = -1;
+        for (var i = 0; i < tiles.length; i++) {
+            var top = tiles[i].offsetTop;
+            if (!rows.length || Math.abs(rows[rows.length - 1].top - top) > 2) {
+                rows.push({ top: top, indices: [i] });
+            } else {
+                rows[rows.length - 1].indices.push(i);
+            }
+            if (i === current) {
+                currentRowIndex = rows.length - 1;
+            }
+        }
+
+        var targetRowIndex = currentRowIndex + direction;
+        if (targetRowIndex < 0 || targetRowIndex >= rows.length) {
+            return direction < 0 ? 0 : tiles.length - 1;
+        }
+
+        var targetCenter = currentTile.offsetLeft + (Number(currentTile.offsetWidth) || 0) / 2;
+        var candidates = rows[targetRowIndex].indices;
+        var bestIndex = candidates[0];
+        var bestDistance = Infinity;
+        for (var j = 0; j < candidates.length; j++) {
+            var idx = candidates[j];
+            var candidateCenter = tiles[idx].offsetLeft + (Number(tiles[idx].offsetWidth) || 0) / 2;
+            var distance = Math.abs(candidateCenter - targetCenter);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestIndex = idx;
+            }
+        }
+        return bestIndex;
+    };
+
     Picker.prototype.handleGridKeydown = function (event) {
         if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].indexOf(event.key) === -1) {
             return;
@@ -1137,6 +1228,7 @@
 
         var columns = this.getGridColumns();
         var next = current;
+        var verticalTarget;
         if (event.key === 'Home') {
             next = 0;
         } else if (event.key === 'End') {
@@ -1149,12 +1241,15 @@
         } else if (event.key === 'ArrowRight') {
             next = Math.min(this.tileButtons.length - 1, current + 1);
         } else if (event.key === 'ArrowUp') {
-            next = Math.max(0, current - columns);
+            verticalTarget = this.findVerticalNeighbor(current, -1);
+            next = verticalTarget !== null ? verticalTarget : Math.max(0, current - columns);
         } else if (event.key === 'ArrowDown') {
-            next = Math.min(this.tileButtons.length - 1, current + columns);
+            verticalTarget = this.findVerticalNeighbor(current, 1);
+            next = verticalTarget !== null ? verticalTarget : Math.min(this.tileButtons.length - 1, current + columns);
             if (next === this.tileButtons.length - 1 && this.renderedCount < this.currentItems.length) {
                 this.renderMore();
-                next = Math.min(current + columns, this.tileButtons.length - 1);
+                verticalTarget = this.findVerticalNeighbor(current, 1);
+                next = verticalTarget !== null ? verticalTarget : Math.min(current + columns, this.tileButtons.length - 1);
             }
         }
 
