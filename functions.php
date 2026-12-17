@@ -90,6 +90,16 @@ function themeConfig($form)
     if ($options->colorScheme !== null) {
         $options->colorScheme = (string) Utils::normalizeColorScheme($options->colorScheme);
     }
+    if ($options->commentNotification === null) {
+        require_once __DIR__ . '/libs/Settings/bootstrap.php';
+        $legacyCommentNotification = VOID_Settings_Resolver::resolveLegacyAdvancedValue(
+            $options,
+            'commentNotification'
+        );
+        if ($legacyCommentNotification !== null && $legacyCommentNotification !== '') {
+            $options->commentNotification = $legacyCommentNotification;
+        }
+    }
 
     echo '<style>
         p.notice {
