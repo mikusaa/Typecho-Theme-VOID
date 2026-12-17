@@ -118,10 +118,10 @@ if (isset($_POST['void_action'])) {
     Utils::indexTheme('/assets/libs/photoswipe/photoswipe-8bdcbb6ace.css');
     $photoswipeCssUrl = ob_get_clean();
     ob_start();
-    Utils::indexTheme('/assets/libs/emotes/emote-picker-8bb0eaeec2.js');
+    Utils::indexTheme('/assets/libs/emotes/emote-picker-432c6fe8a8.js');
     $emotePickerJsUrl = ob_get_clean();
     ob_start();
-    Utils::indexTheme('/assets/libs/emotes/emote-picker-537ad650eb.css');
+    Utils::indexTheme('/assets/libs/emotes/emote-picker-0911b79b31.css');
     $emotePickerCssUrl = ob_get_clean();
 
     $voidConfig = VOID_Settings_FrontendConfig::build($setting, array(
@@ -178,7 +178,7 @@ if (isset($_POST['void_action'])) {
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/files/open-sans-latin-wght-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/void-icon.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/bundle-3b97cdf947.css');?>">
-    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-d8eacaad90.css');?>">
+    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-dc59b3df9f.css');?>">
     <link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>"></noscript>
     <?php if(Utils::isSerif($setting)): ?>

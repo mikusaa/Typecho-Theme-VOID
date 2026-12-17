@@ -391,7 +391,7 @@ class Utils
     public static function addButton()
     {
         ob_start();
-        self::indexTheme('/assets/libs/emotes/emote-picker-8bb0eaeec2.js');
+        self::indexTheme('/assets/libs/emotes/emote-picker-432c6fe8a8.js');
         $emotePickerUrl = ob_get_clean();
         echo '<script src="' . self::escapeHtml($emotePickerUrl) . '"></script>';
 
@@ -407,7 +407,7 @@ class Utils
         echo '<script src="' . self::escapeHtml($editorUrl) . '"></script>';
 
         ob_start();
-        self::indexTheme('/assets/libs/emotes/emote-picker-537ad650eb.css');
+        self::indexTheme('/assets/libs/emotes/emote-picker-0911b79b31.css');
         $emotePickerStyleUrl = ob_get_clean();
         echo '<link rel="stylesheet" href="' . self::escapeHtml($emotePickerStyleUrl) . '" />';
 
