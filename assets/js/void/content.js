@@ -133,6 +133,74 @@ var VOID_Content = {
         return String(value || '').replace(/\s+/g, ' ').trim();
     },
 
+    estimateTableLabelWidth: function (label) {
+        var text = this.normalizeTableLabel(label);
+        var index;
+        var width = 0;
+
+        for (index = 0; index < text.length; index++) {
+            width += text.charCodeAt(index) > 0x7f ? 1 : 0.6;
+        }
+
+        return width;
+    },
+
+    findTableCellValueWrapper: function (cell) {
+        var index;
+        var node;
+
+        if (!cell || !cell.children) {
+            return null;
+        }
+
+        for (index = 0; index < cell.children.length; index++) {
+            node = cell.children[index];
+            if (node && node.classList && node.classList.contains('void-table-cell-value')) {
+                return node;
+            }
+        }
+
+        return null;
+    },
+
+    wrapTableCellContent: function (cell) {
+        var existing;
+        var wrapper;
+
+        if (!cell || !cell.ownerDocument) {
+            return null;
+        }
+
+        existing = this.findTableCellValueWrapper(cell);
+        if (existing && cell.childNodes && cell.childNodes.length === 1 && cell.childNodes[0] === existing) {
+            return existing;
+        }
+        if (existing) {
+            this.unwrapTableCellContent(cell);
+        }
+
+        wrapper = cell.ownerDocument.createElement('div');
+        wrapper.className = 'void-table-cell-value';
+        while (cell.firstChild) {
+            wrapper.appendChild(cell.firstChild);
+        }
+        cell.appendChild(wrapper);
+        return wrapper;
+    },
+
+    unwrapTableCellContent: function (cell) {
+        var wrapper = this.findTableCellValueWrapper(cell);
+
+        if (!wrapper || wrapper.parentNode !== cell) {
+            return;
+        }
+
+        while (wrapper.firstChild) {
+            cell.insertBefore(wrapper.firstChild, wrapper);
+        }
+        cell.removeChild(wrapper);
+    },
+
     tableCellHasSpan: function (cell) {
         return !cell || parseInt(cell.getAttribute('colspan') || '1', 10) !== 1
             || parseInt(cell.getAttribute('rowspan') || '1', 10) !== 1;
@@ -265,6 +333,9 @@ var VOID_Content = {
         var rows = table.querySelectorAll('tbody tr');
 
         table.removeAttribute('data-void-table-responsive');
+        if (table.style && typeof table.style.removeProperty === 'function') {
+            table.style.removeProperty('--void-table-label-width');
+        }
         if (wrapper) {
             wrapper.classList.remove('void-table-scroll--responsive');
         }
@@ -273,6 +344,7 @@ var VOID_Content = {
             rows[index].removeAttribute('data-void-table-has-media');
         }
         for (index = 0; index < cells.length; index++) {
+            this.unwrapTableCellContent(cells[index]);
             cells[index].removeAttribute('data-void-table-label');
             cells[index].removeAttribute('data-void-table-media');
             cells[index].removeAttribute('data-void-table-primary');
@@ -280,8 +352,12 @@ var VOID_Content = {
     },
 
     enhanceTable: function (table) {
+        var cell;
         var cellIndex;
+        var clampedLabelWidth;
         var headerIndex;
+        var labelWidth;
+        var maxLabelWidth = 0;
         var mediaIndex;
         var model;
         var primaryAssigned;
@@ -321,14 +397,28 @@ var VOID_Content = {
             }
 
             for (cellIndex = 0; cellIndex < row.cells.length; cellIndex++) {
-                row.cells[cellIndex].setAttribute('data-void-table-label', model.labels[cellIndex]);
+                cell = row.cells[cellIndex];
+                cell.setAttribute('data-void-table-label', model.labels[cellIndex]);
                 if (cellIndex === mediaIndex) {
-                    row.cells[cellIndex].setAttribute('data-void-table-media', '');
-                } else if (!primaryAssigned) {
-                    row.cells[cellIndex].setAttribute('data-void-table-primary', '');
-                    primaryAssigned = true;
+                    cell.setAttribute('data-void-table-media', '');
+                } else {
+                    this.wrapTableCellContent(cell);
+                    if (!primaryAssigned) {
+                        cell.setAttribute('data-void-table-primary', '');
+                        primaryAssigned = true;
+                    } else {
+                        labelWidth = this.estimateTableLabelWidth(model.labels[cellIndex]);
+                        if (labelWidth > maxLabelWidth) {
+                            maxLabelWidth = labelWidth;
+                        }
+                    }
                 }
             }
+        }
+
+        if (maxLabelWidth > 0 && table.style && typeof table.style.setProperty === 'function') {
+            clampedLabelWidth = Math.min(7.5, Math.max(2.5, Math.round(maxLabelWidth * 100) / 100));
+            table.style.setProperty('--void-table-label-width', clampedLabelWidth + 'em');
         }
     },
 

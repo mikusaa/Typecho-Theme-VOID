@@ -33,33 +33,79 @@ class FakeClassList {
     }
 }
 
+class FakeStyle {
+    constructor() {
+        this.properties = new Map();
+    }
+
+    getPropertyValue(name) {
+        return this.properties.get(name) || '';
+    }
+
+    removeProperty(name) {
+        const previous = this.getPropertyValue(name);
+        this.properties.delete(name);
+        return previous;
+    }
+
+    setProperty(name, value) {
+        this.properties.set(name, String(value));
+    }
+}
+
+class FakeTextNode {
+    constructor(ownerDocument, value = '') {
+        this.nodeType = 3;
+        this.ownerDocument = ownerDocument;
+        this.parentNode = null;
+        this.textContent = String(value);
+    }
+}
+
 class FakeElement {
     constructor(tagName, ownerDocument, text = '') {
         this.attributes = new Map();
-        this.children = [];
+        this.childNodes = [];
         this.className = '';
         this.classList = new FakeClassList(this);
+        this.nodeType = 1;
         this.ownerDocument = ownerDocument;
         this.parentNode = null;
+        this.style = new FakeStyle();
         this.tagName = String(tagName || '').toUpperCase();
-        this.value = String(text);
+        if (text !== '') {
+            this.appendChild(new FakeTextNode(ownerDocument, text));
+        }
+    }
+
+    get children() {
+        return this.childNodes.filter((node) => node.nodeType === 1);
+    }
+
+    get firstChild() {
+        return this.childNodes[0] || null;
     }
 
     get textContent() {
-        return this.value + this.children.map((child) => child.textContent).join('');
+        return this.childNodes.map((child) => child.textContent).join('');
     }
 
     set textContent(value) {
-        this.value = String(value);
-        this.children = [];
+        this.childNodes.forEach((child) => {
+            child.parentNode = null;
+        });
+        this.childNodes = [];
+        if (value !== '') {
+            this.appendChild(new FakeTextNode(this.ownerDocument, value));
+        }
     }
 
     appendChild(child) {
         if (child.parentNode) {
-            child.parentNode.children = child.parentNode.children.filter((candidate) => candidate !== child);
+            child.parentNode.childNodes = child.parentNode.childNodes.filter((candidate) => candidate !== child);
         }
         child.parentNode = this;
-        this.children.push(child);
+        this.childNodes.push(child);
         return child;
     }
 
@@ -73,11 +119,21 @@ class FakeElement {
 
     insertBefore(child, reference) {
         if (child.parentNode) {
-            child.parentNode.children = child.parentNode.children.filter((candidate) => candidate !== child);
+            child.parentNode.childNodes = child.parentNode.childNodes.filter((candidate) => candidate !== child);
         }
-        const index = this.children.indexOf(reference);
+        const index = this.childNodes.indexOf(reference);
         child.parentNode = this;
-        this.children.splice(index < 0 ? this.children.length : index, 0, child);
+        this.childNodes.splice(index < 0 ? this.childNodes.length : index, 0, child);
+        return child;
+    }
+
+    removeChild(child) {
+        const index = this.childNodes.indexOf(child);
+        if (index < 0) {
+            throw new Error('Node is not a child');
+        }
+        this.childNodes.splice(index, 1);
+        child.parentNode = null;
         return child;
     }
 
@@ -129,6 +185,10 @@ class FakeElement {
 class FakeDocument {
     createElement(tagName) {
         return new FakeElement(tagName, this);
+    }
+
+    createTextNode(text) {
+        return new FakeTextNode(this, text);
     }
 }
 
@@ -347,8 +407,78 @@ test('reinitialization clears responsive state when a table becomes complex', ()
 
     assert.equal(fixture.table.hasAttribute('data-void-table-responsive'), false);
     assert.equal(fixture.table.parentNode.classList.contains('void-table-scroll--responsive'), false);
+    assert.equal(fixture.table.style.getPropertyValue('--void-table-label-width'), '');
     assert.equal(fixture.tbody.rows[0].cells[0].getAttribute('data-void-table-label'), null);
     assert.equal(fixture.tbody.rows[0].cells[0].getAttribute('data-void-table-primary'), null);
+    assert.equal(fixture.tbody.rows[0].cells[0].children.length, 0);
+    assert.equal(fixture.tbody.rows[0].cells[0].textContent, '首页');
+});
+
+test('inline elements in cells are wrapped into a single value container idempotently and unwrapped on fallback', () => {
+    const content = loadContent();
+    const fixture = createTable(
+        ['流量类型', '常见举例', '处理方式', '说明'],
+        [['隐藏敏感文件探测', '', '', '']]
+    );
+    const row = fixture.tbody.rows[0];
+    const exampleCell = row.cells[1];
+    const actionCell = row.cells[2];
+    const noteCell = row.cells[3];
+    const envCode = fixture.document.createElement('code');
+    const gitCode = fixture.document.createElement('code');
+    const statusCode = fixture.document.createElement('code');
+
+    envCode.textContent = '/.env';
+    gitCode.textContent = '/.git/HEAD';
+    statusCode.textContent = '403';
+
+    exampleCell.appendChild(envCode);
+    exampleCell.appendChild(fixture.document.createTextNode('、'));
+    exampleCell.appendChild(gitCode);
+
+    actionCell.appendChild(fixture.document.createTextNode('路径拒绝（'));
+    actionCell.appendChild(statusCode);
+    actionCell.appendChild(fixture.document.createTextNode('）'));
+
+    noteCell.textContent = '按路径拒绝所有点开头文件';
+
+    const scope = createScope([fixture.table]);
+    content.parseTables(scope);
+    content.parseTables(scope);
+
+    assert.equal(fixture.table.style.getPropertyValue('--void-table-label-width'), '4em');
+    assert.equal(exampleCell.childNodes.length, 1);
+    assert.equal(exampleCell.firstChild.className, 'void-table-cell-value');
+    assert.equal(exampleCell.firstChild.childNodes.length, 3);
+    assert.equal(exampleCell.firstChild.childNodes[0], envCode);
+    assert.equal(exampleCell.firstChild.childNodes[2], gitCode);
+    assert.equal(actionCell.childNodes.length, 1);
+    assert.equal(actionCell.firstChild.className, 'void-table-cell-value');
+    assert.equal(actionCell.textContent, '路径拒绝（403）');
+
+    exampleCell.setAttribute('colspan', '2');
+    content.parseTables(scope);
+
+    assert.equal(fixture.table.hasAttribute('data-void-table-responsive'), false);
+    assert.equal(fixture.table.style.getPropertyValue('--void-table-label-width'), '');
+    assert.equal(exampleCell.childNodes.length, 3);
+    assert.equal(exampleCell.childNodes[0], envCode);
+    assert.equal(exampleCell.childNodes[2], gitCode);
+    assert.equal(actionCell.childNodes.length, 3);
+    assert.equal(actionCell.textContent, '路径拒绝（403）');
+});
+
+test('label column width clamps short, ASCII, and overly long secondary headers', () => {
+    const content = loadContent();
+    const shortTable = createTable(['命令', '说明'], [['npm test', '运行测试']]);
+    const asciiTable = createTable(['Key', 'Description'], [['mode', 'Responsive table']]);
+    const longTable = createTable(['项目', '启用前后的平均响应时间对比说明'], [['首页', '12ms']]);
+
+    content.parseTables(createScope([shortTable.table, asciiTable.table, longTable.table]));
+
+    assert.equal(shortTable.table.style.getPropertyValue('--void-table-label-width'), '2.5em');
+    assert.equal(asciiTable.table.style.getPropertyValue('--void-table-label-width'), '6.6em');
+    assert.equal(longTable.table.style.getPropertyValue('--void-table-label-width'), '7.5em');
 });
 
 test('fresh tables skip clearResponsiveTableState until previously enhanced', () => {
@@ -369,11 +499,14 @@ test('fresh tables skip clearResponsiveTableState until previously enhanced', ()
     assert.equal(clearCalls, 1);
 });
 
-test('compiled table styles preserve labels, thumbnails and normal word breaking', () => {
+test('compiled table styles preserve labels, value wrappers, thumbnails, and natural desktop wrapping', () => {
     const css = sass.compile(path.resolve(__dirname, '../../assets/parts/_yue.scss')).css;
 
     assert.match(css, /\.yue \.void-table-scroll/);
+    assert.doesNotMatch(css, /\.yue \.void-table-scroll\s*>\s*table\s*\{[^}]*min-width:\s*max-content/);
     assert.match(css, /table\[data-void-table-responsive\]/);
+    assert.match(css, /\.void-table-cell-value/);
+    assert.match(css, /--void-table-label-width/);
     assert.match(css, /content: attr\(data-void-table-label\)/);
     assert.match(css, /width: 144px !important/);
     assert.match(css, /width: 92px !important/);
