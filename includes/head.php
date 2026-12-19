@@ -178,7 +178,7 @@ if (isset($_POST['void_action'])) {
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/files/open-sans-latin-wght-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/void-icon.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/bundle-3b97cdf947.css');?>">
-    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-c705faf984.css');?>">
+    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-3812c6d7fc.css');?>">
     <link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>"></noscript>
     <?php if(Utils::isSerif($setting)): ?>
