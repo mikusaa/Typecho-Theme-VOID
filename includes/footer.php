@@ -17,7 +17,7 @@ $setting = $GLOBALS['VOIDSetting'];
                     <p>感谢陪伴：<button type="button" id="uptime" class="uptime-toggle"></button></p>
                 </section>
                 <section>
-                    <p>Powered by <a href="http://typecho.org/">Typecho</a> • <a href="https://blog.imalan.cn/archives/247/">Theme VOID</a></p>
+                    <p>Powered by <a href="http://typecho.org/">Typecho</a> • <a href="https://github.com/mikusaa/Typecho-Theme-VOID">Theme VOID</a></p>
                     <p><?php echo $setting['footer']; ?></p>
                 </section>
             </div>
@@ -125,7 +125,7 @@ $setting = $GLOBALS['VOIDSetting'];
         <script defer src="<?php Utils::indexTheme('/assets/service-worker-registration-2a91592b93.js'); ?>"></script>
         <script src="<?php Utils::indexTheme('/assets/bundle-header-054bac83fe.js'); ?>"></script>
         <script src="<?php Utils::indexTheme('/assets/bundle-4590e7a4b4.js'); ?>"></script>
-        <script src="<?php Utils::indexTheme('/assets/VOID-216eb9bc0e.js'); ?>"></script>
+        <script src="<?php Utils::indexTheme('/assets/VOID-4ee726a5ab.js'); ?>"></script>
         <?php if($setting['pjax']): ?>
         <script>
             if (VOID.pjaxReloadHandler) {

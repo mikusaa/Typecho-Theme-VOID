@@ -50,7 +50,7 @@ function themeInit($archive = null)
 }
 
 $GLOBALS['VOIDPluginREQ'] = '1.4.0';
-$GLOBALS['VOIDVersion'] = '4.1.0';
+$GLOBALS['VOIDVersion'] = '4.2.0';
 
 /**
  * Build Typecho form elements from the shared settings schema.
@@ -111,7 +111,7 @@ function themeConfig($form)
     }</style>';
 
     if (!Utils::hasVOIDPlugin($GLOBALS['VOIDPluginREQ'])) {
-        echo '<p class="notice">未检测到合适的 VOID 插件！主题部分功能依赖插件支持，推荐安装以获得最佳体验。VOID 插件一般会随主题包发布，开发版主题请前往 https://github.com/AlanDecode/VOID-Plugin 获取。</p>';
+        echo '<p class="notice">未检测到合适的 VOID 插件！主题部分功能依赖插件支持，推荐安装以获得最佳体验。VOID 插件一般会随主题包发布，开发版主题请前往 https://github.com/mikusaa/Typecho-Plugin-VOID 获取。</p>';
     }
 
     echo '<p id="void-check-update" class="notice">正在检查更新……</p>';
