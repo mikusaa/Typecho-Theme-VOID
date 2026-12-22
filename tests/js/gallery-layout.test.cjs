@@ -525,7 +525,7 @@ test('mixed ratios preserve order and exactly justify a complete row', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(rows[0].widths)), [388, 194, 291, 97]);
 });
 
-test('the final incomplete row keeps natural widths and single photos are emphasized', () => {
+test('DP rows balance uneven tails, cap incomplete rows, and emphasize single photos', () => {
     const { context } = loadGalleryEnvironment();
     const rows = context.VOID_Gallery.__test.calculateRows(
         [2, 1, 1.5, 0.5, 1, 1],
@@ -540,12 +540,75 @@ test('the final incomplete row keeps natural widths and single photos are emphas
 
     assert.equal(rows.length, 2);
     assert.equal(rows[0].justified, true);
+    assert.equal(rows[0].end - rows[0].start, 3);
+    closeTo(rows[0].height, 980 / 4.5);
+    closeTo(rows[0].widths.reduce((sum, w) => sum + w, 0) + 20, 1000);
     assert.equal(rows[1].justified, false);
-    assert.equal(rows[1].height, 200);
-    assert.deepEqual(JSON.parse(JSON.stringify(rows[1].widths)), [200, 200]);
+    assert.equal(rows[1].end - rows[1].start, 3);
+    assert.equal(rows[1].height, 300);
+    assert.deepEqual(JSON.parse(JSON.stringify(rows[1].widths)), [150, 300, 300]);
     assert.equal(single[0].justified, false);
     closeTo(single[0].height, 245);
     closeTo(single[0].widths[0], 980 / 3);
+});
+
+test('DP gallery rows eliminate desktop orphan tails and keep wide mobile photos full-width', () => {
+    const { context } = loadGalleryEnvironment();
+    const desktopOpts = context.VOID_Gallery.__test.getLayoutOptions(1392, 1440);
+
+    const fourLandscapes = context.VOID_Gallery.__test.calculateRows(
+        [1.5, 1.5, 1.5, 1.5],
+        1392,
+        desktopOpts
+    );
+    assert.deepEqual(Array.from(fourLandscapes, (row) => row.widths.length), [4]);
+    assert.equal(fourLandscapes[0].justified, true);
+
+    const sevenLandscapes = context.VOID_Gallery.__test.calculateRows(
+        Array(7).fill(1.5),
+        1392,
+        desktopOpts
+    );
+    assert.deepEqual(Array.from(sevenLandscapes, (row) => row.widths.length), [4, 3]);
+    assert.equal(sevenLandscapes.every((row) => row.justified), true);
+
+    const tenLandscapes = context.VOID_Gallery.__test.calculateRows(
+        Array(10).fill(1.5),
+        1392,
+        desktopOpts
+    );
+    assert.deepEqual(Array.from(tenLandscapes, (row) => row.widths.length), [4, 3, 3]);
+    assert.equal(tenLandscapes.every((row) => row.justified), true);
+
+    const sixPortraits = context.VOID_Gallery.__test.calculateRows(
+        Array(6).fill(0.75),
+        1392,
+        desktopOpts
+    );
+    assert.deepEqual(Array.from(sixPortraits, (row) => row.widths.length), [3, 3]);
+
+    const wideMobileOpts = context.VOID_Gallery.__test.getLayoutOptions(564, 600);
+    const wideMobileRows = context.VOID_Gallery.__test.calculateRows(
+        [16 / 9, 3 / 2, 3 / 2],
+        564,
+        wideMobileOpts
+    );
+    assert.equal(wideMobileRows.length, 2);
+    assert.equal(wideMobileRows[0].justified, true);
+    closeTo(wideMobileRows[0].widths[0], 564);
+    closeTo(wideMobileRows[0].height, 564 / (16 / 9));
+    assert.equal(wideMobileRows[1].justified, true);
+    assert.equal(wideMobileRows[1].widths.length, 2);
+
+    const singleWideMobile = context.VOID_Gallery.__test.calculateRows(
+        [16 / 9],
+        564,
+        wideMobileOpts
+    );
+    assert.equal(singleWideMobile.length, 1);
+    assert.equal(singleWideMobile[0].justified, true);
+    closeTo(singleWideMobile[0].widths[0], 564);
+    closeTo(singleWideMobile[0].height, 564 / (16 / 9));
 });
 
 test('invalid ratios use a stable fallback and zero-width containers are ignored', () => {
@@ -1011,6 +1074,7 @@ test('gallery sources use the current image contract without Fancybox fallbacks'
     const gallerySource = readVoidModule('gallery');
 
     assert.match(gallerySource, /VOID_PhotoSets\.resolveDimensions\(figure, image\)/);
+    assert.match(gallerySource, /VOID_PhotoSets\.computeJustifiedRows\(/);
     assert.match(gallerySource, /\[data-void-photo-set\]/);
     assert.match(gallerySource, /figure\[data-void-image-item\]/);
     assert.match(style, />a\.void-image-link\[data-void-image-zoom\]/);

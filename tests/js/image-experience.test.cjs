@@ -898,6 +898,30 @@ test('justified row DP caps tall pairs, centers incomplete rows, and avoids orph
     assert.equal(wideThreeShots.length, 1);
     assert.equal(wideThreeShots[0].centered, true);
     assert.equal(wideThreeShots[0].height, 480);
+
+    const panoramas = computeJustifiedRows([4, 4, 4], 1000, {
+        gap: 16,
+        targetH: 320,
+        maxRowH: 480,
+        maxSingleH: 560,
+        minItemW: 144,
+        maxPerRow: 4
+    });
+    assert.deepEqual(Array.from(panoramas, (r) => r.count), [1, 1, 1]);
+    assert.equal(panoramas.every((r) => !r.centered && r.height === 250), true);
+
+    const forcedSoloWide = computeJustifiedRows([16 / 9, 1.5, 1.5], 564, {
+        gap: 14,
+        targetH: 160,
+        maxRowH: 240,
+        maxSingleH: 280,
+        minItemW: 72,
+        maxPerRow: 2,
+        singleItemMinRatio: 1.6
+    });
+    assert.deepEqual(Array.from(forcedSoloWide, (r) => r.count), [1, 2]);
+    assert.equal(forcedSoloWide[0].centered, false);
+    assert.ok(Math.abs(forcedSoloWide[0].widths[0] - 564) < 0.01);
 });
 
 test('multi-row grid builds responsive subrows for 5+ photos and restores clean DOM on destroy', () => {

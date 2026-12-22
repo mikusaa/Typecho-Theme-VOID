@@ -201,6 +201,7 @@ var VOID_PhotoSets = {
         var minItemW = parseFloat(opts.minItemW);
         var minItemRatio = parseFloat(opts.minItemRatio);
         var maxPerRow = parseInt(opts.maxPerRow, 10);
+        var singleItemMinRatio = parseFloat(opts.singleItemMinRatio);
         var normalized = [];
         var dp;
         var parent;
@@ -210,6 +211,7 @@ var VOID_PhotoSets = {
         var count;
         var availW;
         var rawH;
+        var isForcedSolo;
         var rowCap;
         var clampedH;
         var narrowest;
@@ -244,7 +246,7 @@ var VOID_PhotoSets = {
         if (!(maxSingleH > 0 && isFinite(maxSingleH))) {
             maxSingleH = 540;
         }
-        if (!(minItemW > 0 && isFinite(minItemW))) {
+        if (!(minItemW >= 0 && isFinite(minItemW))) {
             minItemW = 138;
         }
         if (!(minItemRatio > 0 && isFinite(minItemRatio))) {
@@ -253,6 +255,9 @@ var VOID_PhotoSets = {
         if (!(maxPerRow > 0 && isFinite(maxPerRow))) {
             maxPerRow = 5;
         }
+        if (!(singleItemMinRatio > 0 && isFinite(singleItemMinRatio))) {
+            singleItemMinRatio = 0;
+        }
 
         for (index = 0; index < n; index++) {
             var r = parseFloat(ratios[index]);
@@ -260,15 +265,18 @@ var VOID_PhotoSets = {
         }
 
         if (n === 1) {
-            finalH = Math.min(maxSingleH, width / normalized[0]);
-            itemW = Math.min(width, finalH * normalized[0]);
+            isForcedSolo = singleItemMinRatio > 0 && normalized[0] >= singleItemMinRatio;
+            finalH = isForcedSolo
+                ? width / normalized[0]
+                : Math.min(maxSingleH, width / normalized[0]);
+            itemW = isForcedSolo ? width : Math.min(width, finalH * normalized[0]);
             return [{
                 start: 0,
                 end: 1,
                 count: 1,
                 widths: [itemW],
                 height: itemW / normalized[0],
-                centered: itemW < width - 2
+                centered: !isForcedSolo && itemW < width - 2
             }];
         }
 
@@ -286,24 +294,31 @@ var VOID_PhotoSets = {
             }
             sumR = 0;
             for (end = index + 1; end <= Math.min(n, index + maxPerRow); end++) {
-                sumR += normalized[end - 1];
                 count = end - index;
+                if (count > 1 && singleItemMinRatio > 0
+                    && (normalized[index] >= singleItemMinRatio
+                        || normalized[end - 1] >= singleItemMinRatio)) {
+                    break;
+                }
+                sumR += normalized[end - 1];
                 availW = Math.max(1, width - gap * (count - 1));
                 rawH = availW / sumR;
+                isForcedSolo = count === 1 && singleItemMinRatio > 0
+                    && normalized[index] >= singleItemMinRatio;
                 rowCap = count === 1 ? maxSingleH : maxRowH;
-                clampedH = Math.min(rawH, rowCap);
+                clampedH = isForcedSolo ? rawH : Math.min(rawH, rowCap);
 
                 narrowest = Infinity;
                 for (k = index; k < end; k++) {
                     narrowest = Math.min(narrowest, normalized[k] * clampedH);
                 }
 
-                if (count > 1 && narrowest < minItemW * minItemRatio) {
+                if (count > 1 && minItemW > 0 && narrowest < minItemW * minItemRatio) {
                     continue;
                 }
 
                 cost = 0;
-                if (rawH > rowCap) {
+                if (!isForcedSolo && rawH > rowCap) {
                     fillRatio = (sumR * rowCap + gap * (count - 1)) / width;
                     cost += Math.pow(Math.max(0, 1 - fillRatio), 2) * 3.5;
                     // Prefer keeping any incomplete centered row at the end rather than above a full row.
@@ -313,10 +328,10 @@ var VOID_PhotoSets = {
                     cost += relDiff * relDiff * 4.0;
                 }
 
-                if (count === 1 && n > 1) {
+                if (count === 1 && n > 1 && !isForcedSolo && rawH > targetH) {
                     cost += normalized[index] < 1.15 ? 7.5 : 2.5;
                 }
-                if (narrowest < minItemW) {
+                if (minItemW > 0 && narrowest < minItemW) {
                     cost += Math.pow((minItemW - narrowest) / minItemW, 2) * 4.0;
                 }
 
@@ -368,8 +383,9 @@ var VOID_PhotoSets = {
                 sumR += rSlice[k];
             }
             rawH = availW / sumR;
+            isForcedSolo = count === 1 && singleItemMinRatio > 0 && rSlice[0] >= singleItemMinRatio;
             rowCap = count === 1 ? maxSingleH : maxRowH;
-            isCapped = rawH > rowCap;
+            isCapped = !isForcedSolo && rawH > rowCap;
             finalH = isCapped ? rowCap : rawH;
             widths = [];
             used = 0;

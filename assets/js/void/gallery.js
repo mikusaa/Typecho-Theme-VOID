@@ -29,17 +29,18 @@ var VOID_Gallery = {
 
     calculateRows: function (ratios, containerWidth, options) {
         var rows = [];
-        var current = [];
-        var currentRatio = 0;
-        var offset = 0;
         var width = parseFloat(containerWidth);
         var gap = options && parseFloat(options.gap);
         var targetHeight = options && parseFloat(options.targetHeight);
         var maxItems = options && parseInt(options.maxItems, 10);
         var singleItemMinRatio = options && parseFloat(options.singleItemMinRatio);
+        var maxRowHeight = options && parseFloat(options.maxRowHeight);
+        var maxSingleHeight = options && parseFloat(options.maxSingleHeight);
+        var minItemWidth = options && parseFloat(options.minItemWidth);
+        var computed;
         var index;
 
-        if (!(width > 0 && isFinite(width))) {
+        if (!ratios || !ratios.length || !(width > 0 && isFinite(width))) {
             return rows;
         }
         if (!(gap >= 0 && isFinite(gap))) {
@@ -54,66 +55,34 @@ var VOID_Gallery = {
         if (!(singleItemMinRatio > 0 && isFinite(singleItemMinRatio))) {
             singleItemMinRatio = 0;
         }
-
-        var finishRow = function (justified) {
-            var availableWidth = Math.max(1, width - gap * Math.max(0, current.length - 1));
-            var height = justified ? availableWidth / currentRatio : targetHeight;
-            var widths = [];
-            var usedWidth = 0;
-            var itemIndex;
-
-            if (!justified && current.length === 1) {
-                height = Math.min(targetHeight * 1.75, availableWidth / currentRatio);
-            }
-
-            for (itemIndex = 0; itemIndex < current.length; itemIndex++) {
-                var itemWidth = current[itemIndex] * height;
-                if (justified && itemIndex === current.length - 1) {
-                    itemWidth = Math.max(1, availableWidth - usedWidth);
-                }
-                widths.push(itemWidth);
-                usedWidth += itemWidth;
-            }
-
-            rows.push({
-                start: offset,
-                end: offset + current.length,
-                height: height,
-                justified: justified,
-                widths: widths
-            });
-            offset += current.length;
-            current = [];
-            currentRatio = 0;
-        };
-
-        for (index = 0; index < ratios.length; index++) {
-            var ratio = parseFloat(ratios[index]);
-            if (!(ratio > 0 && isFinite(ratio))) {
-                ratio = 4 / 3;
-            }
-
-            if (singleItemMinRatio && ratio >= singleItemMinRatio) {
-                if (current.length) {
-                    finishRow(false);
-                }
-                current.push(ratio);
-                currentRatio += ratio;
-                finishRow(true);
-                continue;
-            }
-
-            current.push(ratio);
-            currentRatio += ratio;
-            var availableWidth = Math.max(1, width - gap * Math.max(0, current.length - 1));
-            var candidateHeight = availableWidth / currentRatio;
-            if (candidateHeight <= targetHeight || current.length >= maxItems) {
-                finishRow(true);
-            }
+        if (!(maxRowHeight > 0 && isFinite(maxRowHeight))) {
+            maxRowHeight = targetHeight * 1.5;
+        }
+        if (!(maxSingleHeight > 0 && isFinite(maxSingleHeight))) {
+            maxSingleHeight = targetHeight * 1.75;
+        }
+        if (!(minItemWidth >= 0 && isFinite(minItemWidth))) {
+            minItemWidth = Math.round(targetHeight * 0.45);
         }
 
-        if (current.length) {
-            finishRow(false);
+        computed = VOID_PhotoSets.computeJustifiedRows(ratios, width, {
+            gap: gap,
+            targetH: targetHeight,
+            maxRowH: maxRowHeight,
+            maxSingleH: maxSingleHeight,
+            minItemW: minItemWidth,
+            maxPerRow: maxItems,
+            singleItemMinRatio: singleItemMinRatio
+        });
+
+        for (index = 0; index < computed.length; index++) {
+            rows.push({
+                start: computed[index].start,
+                end: computed[index].end,
+                height: computed[index].height,
+                justified: !computed[index].centered,
+                widths: computed[index].widths
+            });
         }
 
         return rows;
