@@ -39,16 +39,18 @@ dialog-scroll-lock.js
 photo-sets.js
 gallery.js
 photo-viewer.js
+video-players.js
+animated-images.js
 runtime.js
 interactions.js
 comments.js
 bootstrap.js
 ```
 
-`content.js` 负责正文排版增强、代码、表格、目录与 MathJax；图片组、Gallery、图片查看器
-和赞赏对话框由相邻领域文件负责；`runtime.js` 编排首次加载、主内容 PJAX 与评论 PJAX；
-`interactions.js` 和 `comments.js` 分别负责投票/分享与评论。`bootstrap.js` 必须最后连接，
-先按需绑定 PJAX 生命周期，再执行首次 `VOID.init()`，并负责运行时间与代码复制入口。
+`content.js` 负责正文排版增强、代码、表格、目录与 MathJax；图片组、Gallery、图片查看器、
+赞赏对话框、正文视频和动图点击播放由相邻领域文件负责；`runtime.js` 编排首次加载、主内容
+PJAX 与评论 PJAX；`interactions.js` 和 `comments.js` 分别负责投票/分享与评论。`bootstrap.js`
+必须最后连接，先按需绑定 PJAX 生命周期，再执行首次 `VOID.init()`，并负责运行时间与代码复制入口。
 
 `assets/js/editor/` 只服务 Typecho 文章和独立页面后台。唯一权威顺序位于
 `scripts/editor-sources.cjs`：
@@ -60,7 +62,7 @@ fields.js
 bootstrap.js
 ```
 
-- `menu.js` 拥有 Markdown 插入、VOID 菜单、Alert/图集入口和表情选择器适配。
+- `menu.js` 拥有 Markdown 插入、VOID 菜单、图集/折叠块/Alert/视频与动图视频入口以及表情选择器适配。
 - `banner-meta.js` 拥有头图尺寸探测、版本化元数据解析/序列化、陈旧异步响应失效和销毁。
 - `fields.js` 拥有 Typecho 自定义字段提取、分组、原生字段同步、分段控件、开关和字段联动。
 - `bootstrap.js` 是唯一的 jQuery DOM-ready 入口，依次启动菜单、头图元数据和字段增强。
@@ -74,13 +76,13 @@ watch、ESLint、测试 helper 与开发输出审计共同读取这些清单；�
 三组源码在生产中仍分别只发布一个文件：`header-[hash].js`、`VOID-[hash].js` 和
 `editor-[hash].js`。源码分片不会进入 `build/`。
 
-以下第一方或适配层保持独立，不并入三组领域脚本：
+以下第一方或按需加载资源保持独立，不并入三组领域脚本或主 `bundle`：
 
 - `service-worker-registration-[hash].js`：页面侧 Worker 注册、所有权、迁移与安全卸载。
 - `check_update-[hash].js`：后台主题更新检查。
-- `assets/libs/emotes/emote-picker-[hash].js`：前台与后台共用的表情选择器内核。
-- `assets/libs/pjax/void-pjax.js`：第一方维护的 PJAX 适配实现，随前台依赖连接进入
-  `bundle-[hash].js`。
+- `assets/libs/emotes/emote-picker-[hash].{js,css}`：前台与后台共用的表情选择器内核与样式（前台按需加载）。
+- `assets/libs/prism/prism-[hash].js`、`assets/libs/hyphen/hyphen-[hash].js`、`assets/libs/photoswipe/photoswipe-bundle-[hash].js`、`assets/libs/photoswipe/photoswipe-[hash].css`：通过 `VOIDConfig.lazyAssets` 按需加载的独立哈希资源。
+- `assets/libs/pjax/void-pjax.js`：第一方维护的 PJAX 适配实现，随前台依赖连接进入 `bundle-[hash].js`。
 
 其余 `assets/libs/` 浏览器依赖由 Gulp 按既有页头或前台 bundle 边界连接，或以静态树
 复制。它们的版本、许可证和升级来源属于第三方资源治理；本架构文档只规定第一方适配器、
@@ -105,12 +107,13 @@ jQuery 适配代码，但主题只使用其原生接口；外部自定义脚本�
 - 页头：`TOC`、`VOID_Util`、`VOID_CardCover`、`VOID_GalleryLazyload`、
   `VOID_SmoothScroller`、`VOID_AnchorScroller`、`VOID_ControllerPanel`、`VOID_Ui`。
 - 前台：`VOID_Content`、`VOID_DialogScrollLock`、`VOID_PhotoSets`、`VOID_Gallery`、
-  `VOID_PhotoSwipe`、`VOID_RewardDialog`、`VOID`、`VOID_Vote`、`Share`、`AjaxComment`。
+  `VOID_PhotoSwipe`、`VOID_RewardDialog`、`VOID_VideoPlayers`、`VOID_AnimatedImages`、
+  `VOID`、`VOID_Vote`、`Share`、`AjaxComment`。
 - 后台：`VOID_Editor_Menu`、`VOID_BannerMeta`、`VOID_Editor_Admin`，以及既有的文本插入和
   编辑器启动函数。
 
-源码拆分不得借机改名、私有化或改变这些对象的调用形态。页头依赖必须先于 header 领域
-脚本，`window.VOIDConfig` 必须在 `header.js` 前建立；前台依赖必须先于 `VOID.js`。编辑器
+源码拆分不得借机改名、私有化或改变这些对象的调用形态。`window.VOIDConfig` 必须在
+`header.js` 前建立；`bundle-header.js` 与 `bundle.js` 在页脚依次先于 `VOID.js` 加载。编辑器
 必须在 Typecho 编辑器 DOM 与 jQuery 可用后，通过唯一 ready 入口初始化。
 
 ## 首次加载与 PJAX 生命周期

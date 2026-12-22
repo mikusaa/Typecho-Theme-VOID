@@ -35,8 +35,10 @@ Pipeline 和两个 Repository。内部代码不依赖请求工作目录，也不
 | `VOID_Content_Transform_Alerts` | 转换 GitHub Alerts，并保留旧 `[notice]` 兼容入口。 |
 | `VOID_Content_Transform_PhotoSets` | 识别 `[photos]`、生成或解包容器，并在摘要中删除图集。 |
 | `VOID_Content_Transform_Emotes` | 读取清单、匹配受支持短码、验证资源路径并生成表情 HTML。 |
-| `VOID_Content_Transform_Images` | 处理正文图片结构、尺寸、图题、加载策略、Feed/Gallery 差异和头图尺寸。 |
+| `VOID_Content_Transform_Images` | 处理正文图片结构、尺寸、动图 `vposter`/首帧、图题、加载策略、Feed/Gallery 差异和头图尺寸。 |
+| `VOID_Content_Transform_Videos` | 处理正文 `<video>` 首帧懒加载与点击播放标记、Feed 降级及 `data-void-video-raw` 逃生口。 |
 | `VOID_Content_Transform_BannerSource` | 解析纯文本、Markdown/HTML 链接，验证 URL 并输出头图来源。 |
+| `VOID_Content_Transform_CommentNotification` | 按标签白名单与安全协议校验解析后台评论提示语中的 Markdown 与 HTML 行内语法（由 `Utils::formatCommentNotification()` 按需加载）。 |
 | `VOID_Content_Transform_Markdown` | 处理友链包装、代码语言别名、Typecho Markdown 委托与注音。 |
 | `VOID_Repository_ContentRepository` | 读取文章、评论、Meta 与最近评论，并组装 Typecho 组件。 |
 | `VOID_Repository_ArchiveRepository` | 读取相邻文章、年度归档、标签与分类。 |
@@ -87,14 +89,14 @@ Transform 或模板。
 ```text
 [links] 与旧友链容器去换行
 -> 渲染友链卡片
--> 按现有 Typecho 标志规范化代码语言别名
+-> 规范化代码语言别名（Typecho 1.3 传入前已去除 `<!--markdown-->` 标记）
 -> 调用 Markdown 转换
 ```
 
 `contentEx($data, $widget, $last)` 优先采用非 `null` 的 `$last`，顺序是：
 
 ```text
-注音 -> 图片 -> 表情 -> PhotoSets -> Alerts
+注音 -> 图片 -> 表情 -> PhotoSets -> Alerts -> Videos
 -> Feed：清理主题交互标记并解包 PhotoSets
 -> 非 Feed：为 h2-h6 增加目录 id
 ```
@@ -144,7 +146,9 @@ PHP 合同测试覆盖以下边界：
 - `ContentsPipelineContractTest.php`：三条管线的顺序、复合输入与 `$last` 优先级。
 - `ContentsHtmlScannerContractTest.php`：标签、属性、嵌套/raw-text、异常 HTML 与 Unicode。
 - `ContentsAlertContractTest.php`、`ContentsEmoteContractTest.php`、
-  `ContentsEmoteProductionContractTest.php`、`ContentsImageContractTest.php`：各转换领域。
+  `ContentsEmoteProductionContractTest.php`、`ContentsImageContractTest.php`、
+  `ContentsAnimatedImageContractTest.php`、`ContentsVideoContractTest.php`、
+  `CommentNotificationContractTest.php`：各转换领域。
 - `ContentsFeedContractTest.php`：完整 Feed、静态清理和禁止恢复截断。
 - `ContentsArchiveContractTest.php`、`ContentsRepositoryContractTest.php`：查询、组件组装与
   归档分类批量注入。

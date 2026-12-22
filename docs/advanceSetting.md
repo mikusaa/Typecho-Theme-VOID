@@ -3,7 +3,7 @@
 主题后台的“超高级设置”接受一个 JSON 对象。可以从
 [`advanceSetting.sample.json`](../advanceSetting.sample.json) 复制所需字段，未填写的字段使用主题默认值。
 
-JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验工具检查；任一处语法错误都会使整份超高级设置无法解析。设置解析失败时，主题会使用 schema 中定义的安全默认值。
+JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验工具检查；任一处语法错误都会使整份超高级设置无法解析。设置解析失败时，主题会自动回退到默认配置。
 
 ## 站点与头图
 
@@ -65,10 +65,10 @@ JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验
 
 头图、首页与归档封面、表情由主题根据位置自动安排加载优先级，不受该开关控制。
 
-`darkModeTime`、`followSystemColorScheme`、`bluredLazyload`、`CDNType`、`browserLevelLoadingLazy`、`feedContentMode`、`siteBg` 和 `siteBgVertical` 已退役，会从运行时配置中过滤。旧配置无需手工删除这些字段，但它们不再产生效果，也不能作为新设置使用。
+以下旧版配置项已停用：`darkModeTime`、`followSystemColorScheme`、`bluredLazyload`、`CDNType`、`browserLevelLoadingLazy`、`feedContentMode`、`siteBg` 和 `siteBgVertical`。旧配置中保留这些字段会被自动忽略，无需手动删除，也不会再生效。
 
-## 自由格式扩展点
+## 自定义字段与扩展代码
 
-高级 JSON 中未被 schema 认识的键会继续原样保留，供自定义模板或插件读取。主题设置中的同名键优先于高级 JSON 中的已知主题键。
+如果在超高级设置 JSON 中写入了主题内置项之外的自定义字段，主题会将其原样保留，方便自定义模板或插件读取；如果某项配置同时存在于主题常规设置中，以常规设置为准。
 
-主题设置中的 `head`、`footer` 和 `pjaxreload` 仍是管理员控制的自由格式扩展点，分别在文档头部、页脚和主内容 PJAX 完成后输出或执行；它们不会被高级设置 schema 重新解释。
+主题常规设置里的 `head`、`footer` 和 `pjaxreload` 会按原样分别输出或执行在页头、页脚和主内容 PJAX 切换完成后，可用于接入统计代码或自定义脚本。

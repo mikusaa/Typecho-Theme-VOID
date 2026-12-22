@@ -86,8 +86,8 @@ documented
 
 `VOID_Settings_FrontendConfig` 是服务器设置到 `window.VOIDConfig` 的唯一投影边界。
 `project()` 只读取 schema 中明确设置 `exposeToFrontend` 和 `frontendKey` 的值，`build()`
-再补充 `searchBase`、`home`、`buildTime`、MathJax/表情/投票 URL、字体样式表和版本等明确登记
-的运行时派生值。旧版的 `lightBg`、`darkBg`、`horizontalBg`、`verticalBg` 与恒为 `true` 的
+再补充 `searchBase`、`home`、`buildTime`、MathJax/表情/投票 URL、字体样式表、`lazyAssets`
+按需资源映射和版本等明确登记的运行时派生值。旧版的 `lightBg`、`darkBg`、`horizontalBg`、`verticalBg` 与恒为 `true` 的
 `isDev` 没有使用方，已从 `VOIDConfig` 移除。
 
 自由格式扩展内容、未知高级键、退役键和未列入白名单的服务器设置不得进入

@@ -34,8 +34,7 @@ document.addEventListener('pjax:complete', function (event) {
 加载 jQuery，仍可从 `event.originalEvent.detail.options` 取得同一个原生事件，但主题不再
 提供或管理这项依赖。
 
-后台 `assets/editor.js` 只由 Typecho 的文章/页面编辑器钩子加载，继续使用 Typecho 管理端
-提供的 jQuery，不依赖 VOID 前台的 vendored jQuery。
+后台 `assets/editor.js` 只由 Typecho 的文章/页面编辑器钩子加载，继续使用 Typecho 管理端提供的 jQuery，不依赖 VOID 前台内置的 jQuery。
 
 ## Feed 设置迁移
 
@@ -45,5 +44,4 @@ VOID 4.0 不再内置 Feed 正文截断，也不再覆盖 Typecho 的 `feedFullT
 
 需要 Feed 截断、Media RSS 或浏览器预览时，可安装
 [FeedEnhancer 1.1.0 或更高版本](https://github.com/mikusaa/Typecho-Plugin-FeedEnhancer)。
-`theme:VOID` 与 `plugin:FeedEnhancer` 属于不同配置空间，旧主题设置不会自动迁移。需要接近
-VOID 3.6 的默认输出长度时，可在插件中将正文开头长度设为 `300`；其他配置以插件文档为准。
+主题与插件的设置相互独立，旧主题设置不会自动迁移。需要接近 VOID 3.6 的默认输出长度时，可在插件中将正文开头长度设为 `300`；其他配置以插件文档为准。
