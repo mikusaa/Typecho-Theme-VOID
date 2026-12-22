@@ -12,8 +12,6 @@
 
 ## 特性
 
-> 介绍文章：[VOID：现在可以公开的情报](https://blog.imalan.cn/archives/247/)。
-
 * 响应式设计
 * PJAX 无刷新体验（默认开启，可在主题设置中关闭）
 * AJAX 评论
@@ -78,19 +76,19 @@ Feed 截断、Media RSS 和浏览器预览可选安装 [FeedEnhancer 1.1.0 或�
 
 <details><summary>如何开启文章点赞？</summary><br>
 
-文章点赞功能依赖配套插件，请上传至插件目录并启用。插件一般会随主题包发布，开发版主题请前往 https://github.com/AlanDecode/VOID-Plugin 获取。
+文章点赞功能依赖配套插件，请上传至插件目录并启用。插件一般会随主题包发布，开发版主题请前往 https://github.com/mikusaa/Typecho-Plugin-VOID 获取。
 
 </details>
 
 <details><summary>如何开启文章浏览量统计？</summary><br>
 
-文章浏览量统计功能依赖配套插件，请上传至插件目录并启用。插件一般会随主题包发布，开发版主题请前往 https://github.com/AlanDecode/VOID-Plugin 获取。
+文章浏览量统计功能依赖配套插件，请上传至插件目录并启用。插件一般会随主题包发布，开发版主题请前往 https://github.com/mikusaa/Typecho-Plugin-VOID 获取。
 
 </details>
 
 <details><summary>如何开启文章字数统计？</summary><br>
 
-文章字数统计功能依赖配套插件，请上传至插件目录并启用。插件一般会随主题包发布，开发版主题请前往 https://github.com/AlanDecode/VOID-Plugin 获取。
+文章字数统计功能依赖配套插件，请上传至插件目录并启用。插件一般会随主题包发布，开发版主题请前往 https://github.com/mikusaa/Typecho-Plugin-VOID 获取。
 
 </details>
 
@@ -125,7 +123,7 @@ Feed 截断、Media RSS 和浏览器预览可选安装 [FeedEnhancer 1.1.0 或�
 ![照片说明](https://example.com/photo-2.jpg)
 ```
 
-已有的 `[photos][/photos]` 内容可以直接沿用，在 Gallery 模板中会并入相同的响应式排版。照片墙明显超过当前视口高度时会按完整照片行渐进显示，可通过“显示更多照片”继续展开；较短相册保持完整显示，JavaScript 不可用时也不会隐藏内容。每张图片继续使用主题当前的单图聚焦层并保留原图链接；不提供相册导航、缩略图、二次缩放或平移，JavaScript 不可用时会直接打开原图。页面评论区及评论开关与普通独立页面一致。
+已有的 `[photos][/photos]` 内容可以直接沿用，在 Gallery 模板中会并入相同的响应式排版。照片墙按动态规划等高行排布，明显超过当前视口高度时会按完整照片行渐进显示，可通过“显示更多照片”继续展开；较短相册保持完整显示，JavaScript 不可用时也不会隐藏内容。每张图片保留原图链接，点击后在 PhotoSwipe 灯箱中按分组浏览，支持缩放、平移、键盘与触控手势；JavaScript 不可用时会直接打开原图。页面评论区及评论开关与普通独立页面一致。
 
 </details>
 
@@ -156,7 +154,7 @@ Feed 截断、Media RSS 和浏览器预览可选安装 [FeedEnhancer 1.1.0 或�
 
 <details><summary>图片排版</summary><br>
 
-正文图片会保留原图链接。普通左键点击已加载完成的图片时，主题会打开仅包含当前图片的全视口聚焦层；点击图片、背景或关闭按钮，或按 `Esc`，都可返回正文。该交互不提供上一张/下一张、二次缩放或相册导航；当 JavaScript 或浏览器原生 Dialog 不可用时，会直接打开原图。
+正文图片会保留原图链接。普通左键点击已加载完成的图片时，主题会按需加载并打开 PhotoSwipe 灯箱查看原图，支持组图切换、原尺寸缩放、平移、键盘操作（`Esc`、方向键）及移动端手势；当 JavaScript 不可用时，会直接打开原图。
 
 在文章中使用 `[photos][/photos]` 包裹图片，可按图片数量、图题与比例自动排版（支持任意张数）：
 
@@ -190,6 +188,13 @@ Feed 截断、Media RSS 和浏览器预览可选安装 [FeedEnhancer 1.1.0 或�
 ```
 
 `!!!` 需要单独占一行。
+
+</details>
+
+<details><summary>正文动图与视频</summary><br>
+
+* **正文动图首帧点击播放**：支持标准 HTML（`<img src="首帧" data-animated-src="动图" width="W" height="H" alt="说明">`）与 Markdown 参数（`![说明](动图#vwid=W&vhei=H&vposter=首帧)`，或使用简写 `&vposter` 自动推导同目录 `<原名>.poster.webp`）。正文单张动图默认显示静帧与播放按钮、`GIF` 角标，点击后就地播放，暂停或离屏后自动回到静帧；在 `[photos]` 多图集与 `Gallery` 中则展示静帧角标并在 PhotoSwipe 灯箱中播放完整动图。
+* **正文视频懒加载首帧与点击播放**：正文 `<video>` 由主题统一剥离 `autoplay` 并设为 `preload="none"`，未设置 `poster` 时在接近视口后再按需拉取首帧渲染，点击播放按钮后开始播放；如需保持原生行为，可在标签上添加 `data-void-video-raw`。后台编辑器 **VOID → 媒体** 提供「视频」与「动图视频」快捷插入项。
 
 </details>
 
@@ -298,12 +303,6 @@ make verify
 ### 其他
 
 [RAW](https://github.com/AlanDecode/Typecho-Theme-RAW) | [Mirages](https://get233.com/archives/mirages-intro.html) | [handsome](https://www.ihewro.com/archives/489/) | [Card](https://blog.shuiba.co/bitcron-theme-card) | [Casper](https://github.com/TryGhost/Casper) | [Typlog](https://typlog.com/) | [FORMA](https://justgoodthemes.com/ghost-themes/forma/)
-
-## 捐助
-
-**如果本项目对你有所帮助，请考虑捐助我**
-
-![谢谢支持](https://wx1.sinaimg.cn/large/0060lm7Tly1g0c4cbi71lj30sc0iv453.jpg)
 
 ## License
 

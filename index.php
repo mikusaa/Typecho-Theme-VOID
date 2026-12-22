@@ -2,12 +2,12 @@
 /**
  * VOID：无类型
  * 
- * 作者：<a href="https://www.imalan.cn">熊猫小A</a>
+ * 作者：<a href="https://www.imalan.cn">熊猫小A</a> & <a href="https://www.himiku.com">mikusa</a>
  * 
  * @package     Typecho-Theme-VOID
- * @author      熊猫小A
- * @version     4.1.0
- * @link        https://blog.imalan.cn/archives/247/
+ * @author      熊猫小A & mikusa
+ * @version     4.2.0
+ * @link        https://github.com/mikusaa/Typecho-Theme-VOID
  */
 if (!defined('__TYPECHO_ROOT_DIR__')) exit;
 $setting = $GLOBALS['VOIDSetting']; 
