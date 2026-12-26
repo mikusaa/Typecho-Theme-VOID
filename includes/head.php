@@ -28,17 +28,18 @@ if (isset($_POST['void_action'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
     (function () {
-        var mode = <?php echo intval($setting['colorScheme']); ?>;
-        var override = document.cookie.match(/(?:^|; )void_theme_override=(light|dark)(?:;|$)/);
-        var isDark = false;
-
-        if (override) {
-            isDark = override[1] === 'dark';
-        } else if (mode === 2) {
-            isDark = true;
-        } else if (mode === 3) {
-            isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var override = null;
+        try {
+            var stored = window.localStorage.getItem('void_theme_override');
+            if (stored === 'light' || stored === 'dark') {
+                override = stored;
+            }
+        } catch (err) {
+            override = null;
         }
+        var isDark = override
+            ? override === 'dark'
+            : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
         document.documentElement.classList.toggle('theme-dark', isDark);
         document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
@@ -178,7 +179,7 @@ if (isset($_POST['void_action'])) {
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/fontsource/open-sans/5.3.0-r1/files/open-sans-latin-wght-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="preload" href="<?php Utils::indexTheme('/assets/fonts/void-icon.woff2'); ?>" as="font" type="font/woff2" crossorigin="anonymous">
     <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/bundle-3b97cdf947.css');?>">
-    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-3812c6d7fc.css');?>">
+    <link rel="stylesheet" href="<?php Utils::indexTheme('/assets/VOID-623ee44245.css');?>">
     <link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>" media="print" onload="this.media='all'">
     <noscript><link rel="stylesheet" href="<?php echo Utils::escapeHtml($openSansStylesheet); ?>"></noscript>
     <?php if(Utils::isSerif($setting)): ?>
@@ -194,7 +195,7 @@ if (isset($_POST['void_action'])) {
     <script>
     window.VOIDConfig = <?php echo Utils::encodeJsonForHtml($voidConfig, '{}'); ?>;
     </script>
-    <script src="<?php Utils::indexTheme('/assets/header-b4fe762e9e.js'); ?>"></script>
+    <script src="<?php Utils::indexTheme('/assets/header-ee8a843c4b.js'); ?>"></script>
     
     <?php echo $setting['head']; ?>
     <style>

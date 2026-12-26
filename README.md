@@ -18,7 +18,7 @@
 * PJAX 无刷新体验（默认开启，可在主题设置中关闭）
 * AJAX 评论
 * 前台无跳转登录（兼容 PJAX）
-* 跟随设备及固定深浅色的主题颜色模式
+* 跟随设备的主题颜色模式（支持手动日夜切换）
 * 优秀的可读性
 * 衬线、非衬线两种文字风格
 * 代码高亮（浅色暗色两种风格，随主题切换）
@@ -49,10 +49,10 @@
 
 ### 运行环境
 
-* PHP 8.5（只支持 PHP 8 的最新稳定小版本）
-* Typecho 1.3（只支持 Typecho 最新正式版）
+* PHP 8.5
+* Typecho 1.3
 
-旧版 PHP 存在已公开的高危漏洞，主题不再兼容 PHP 7.x、PHP 8.0～8.4 或 Typecho 1.2 及更早版本。PHP 或 Typecho 发布新的正式版后，主题的最低版本要求也会同步更新。
+主题仅支持 PHP 8 最新稳定小版本与 Typecho 最新正式版，不再兼容旧版 PHP 或 Typecho 1.2 及更早版本。
 
 ### 安装主题
 
@@ -103,9 +103,9 @@ Feed 截断、Media RSS 和浏览器预览可选安装 [FeedEnhancer 1.1.0 或�
 
 <details><summary>使用 CDN 或整页缓存时要注意什么？</summary><br>
 
-开启 PJAX 时，同一个网址会根据请求头 `X-PJAX` 返回完整页面或只含正文的片段。主题会为页面发送 `Vary: X-PJAX`，并为片段发送 `Cache-Control: no-store`。如果 CDN、反向代理或缓存插件缓存了 HTML，请让它遵守源站的 `Cache-Control`，或按 `X-PJAX` 请求头分开缓存；Cloudflare 等不支持自定义 `Vary` 的 CDN 需要依赖前者，不要用强制缓存规则覆盖源站缓存头。也可以在主题设置中关闭 PJAX。
+开启 PJAX 时，主题会发送 `Vary: X-PJAX` 并为 PJAX 片段发送 `Cache-Control: no-store`。如果 CDN、反向代理或缓存插件缓存了 HTML，请遵守源站的 `Cache-Control`（不要用强制缓存规则覆盖），或直接关闭 PJAX。
 
-缓存 HTML 时还要注意：页面会随设备类型（User-Agent）以及登录状态、评论者信息、字号与衬线字体偏好等 Cookie 变化，主题不为它们发送 `Vary`。请让带有名称含 `__typecho_` 的 Cookie 的请求绕过缓存，以免把一位访客的登录状态或评论邮箱返回给其他访客；带有 `textsize`、`serif` Cookie 的请求同理。设置了 `headerModeMobile` 或希望保留移动端较短摘要时，还需要按设备类型分开缓存。完整列表参见[前端与编辑器 JavaScript](https://github.com/mikusaa/Typecho-Theme-VOID/blob/master/docs/frontend-javascript.md#按访客变化的输出与整页缓存)。
+同时请让携带名称含 `__typecho_` 以及 `textsize`、`serif` Cookie 的请求绕过 HTML 缓存，避免串显登录态、评论信息或字号/字体偏好。完整说明参见[前端与编辑器 JavaScript](https://github.com/mikusaa/Typecho-Theme-VOID/blob/master/docs/frontend-javascript.md#按访客变化的输出与整页缓存)。
 
 </details>
 
@@ -175,14 +175,14 @@ Feed 截断、Media RSS 和浏览器预览可选安装 [FeedEnhancer 1.1.0 或�
 
 动图和视频在正文中默认展示静态封面，点击后再播放，减少页面加载流量；滚动离开画面时会自动暂停或恢复静帧。
 
-* **动图**：在 Markdown 图片地址后加上 `#vposter=封面文件名` 即可，例如：
+* **动图**：在 Markdown 图片地址后加上 `#vposter=封面文件名` 即可（可按需附带 `vwid` / `vhei` 预留尺寸），例如：
 
   ```markdown
-  ![画面说明](https://example.com/demo.webp#vwid=924&vhei=518&vposter=demo.poster.webp)
+  ![画面说明](https://example.com/demo.webp#vposter=demo.poster.webp)
   ```
 
-  如果封面图与动图在同一目录、且命名为 `<原名>.poster.webp`，简写为 `#vwid=924&vhei=518&vposter` 即可；也可以直接写 HTML：`<img src="封面图" data-animated-src="动图地址" alt="说明">`。放进 `[photos]` 或相册页时，点开灯箱后会直接播放动图。
-* **视频**：直接在正文插入 `<video>` 标签即可，主题会自动关闭自动播放并延后加载首帧，点击画面再开始播放。后台编辑器 **VOID → 媒体** 中提供了「视频」和「动图视频」的快捷插入项；若某段视频需要完全按浏览器默认行为处理，在标签上加上 `data-void-video-raw` 即可。
+  如果封面图与动图在同一目录且命名为 `<原名>.poster.webp`，简写为 `#vposter` 即可；也可以直接写 HTML：`<img src="封面图" data-animated-src="动图地址" alt="说明">`。放进 `[photos]` 或相册页时，点开灯箱后会直接播放动图。
+* **视频**：直接在正文插入 `<video>` 标签即可，主题会自动关闭自动播放并延后加载首帧，点击画面再开始播放。后台编辑器 **VOID** 菜单中提供了「视频」和「动图视频」的快捷插入项；若某段视频需要保持浏览器默认行为，在标签上加上 `data-void-video-raw` 即可。
 
 </details>
 
@@ -216,9 +216,7 @@ Feed 截断、Media RSS 和浏览器预览可选安装 [FeedEnhancer 1.1.0 或�
 
 某些版本由于改动幅度较大需要重启主题与插件，请参见对应版本的发布日志。
 
-VOID 4.0 的兼容性变更和迁移步骤参见 [VOID 4.0 升级说明](https://github.com/mikusaa/Typecho-Theme-VOID/blob/master/docs/upgrade-4.0.md)。
-
-VOID 4.1 起只支持 PHP 8.5 与 Typecho 1.3，升级前请先确认站点满足[运行环境](#运行环境)要求；暂时无法升级环境的站点请继续使用 [4.0.0](https://github.com/mikusaa/Typecho-Theme-VOID/releases/tag/4.00)。
+VOID 4.0 的兼容性变更参见 [VOID 4.0 升级说明](https://github.com/mikusaa/Typecho-Theme-VOID/blob/master/docs/upgrade-4.0.md)；无法升级到当前 PHP / Typecho 环境的站点请继续使用 [4.0.0](https://github.com/mikusaa/Typecho-Theme-VOID/releases/tag/4.00)。
 
 ## 开发与自定义
 
@@ -257,7 +255,7 @@ make watch
 make verify
 ```
 
-仅生成用于部署的生产构建时使用 `make build`，输出位于 `./build`。部署时请整体替换整个目录，不要与 `./dev-build` 或旧版本文件混用。如果你对自己的更改很满意，**欢迎提出 Pull Request**。
+运行 `make build` 生成生产构建（输出到 `./build`），部署时整目录替换即可，不要与 `./dev-build` 或旧版本文件混用。如果你对自己的更改很满意，**欢迎提出 Pull Request**。
 
 </details>
 

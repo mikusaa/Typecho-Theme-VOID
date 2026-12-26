@@ -18,10 +18,6 @@ $headerHasNoBanner = !$isLargeCoverPost && empty($banner);
 ?>
 
 <body fontsize="<?php echo (int) Utils::getTextSize($setting); ?>" class="<?php
-        $themeOverride = isset($_COOKIE['void_theme_override']) ? $_COOKIE['void_theme_override'] : null;
-        if ($themeOverride === 'dark' || ($themeOverride !== 'light' && $setting['colorScheme'] == 2)) {
-            echo 'theme-dark';
-        }
         if($setting['macStyleCodeBlock']) {
             echo ' macStyleCodeBlock';
         }
