@@ -53,28 +53,13 @@ VOID_Ui.DarkModeSwitcher = {
 
     updateControl: function (isDark) {
         var control = document.querySelector('#toggle-night button');
-        var override = this.getOverride();
-        var systemDark = this.getSystemDark();
-        var curLabel = isDark ? '夜间模式' : '日间模式';
-        var nextDark = !isDark;
-        var nextLabel = nextDark ? '夜间模式' : '日间模式';
-        var label;
 
         if (!control) {
             return;
         }
 
-        if (!override) {
-            label = '当前为' + curLabel + '（跟随系统）；点击切换至' + nextLabel;
-        } else if (nextDark === systemDark) {
-            label = '当前为' + curLabel + '（已手动锁定）；点击切换至' + nextLabel + '并恢复跟随系统';
-        } else {
-            label = '当前为' + curLabel + '（已手动锁定）；点击切换至' + nextLabel;
-        }
-
         control.setAttribute('data-theme-state', isDark ? 'dark' : 'light');
-        control.setAttribute('aria-label', label);
-        control.setAttribute('title', label);
+        control.setAttribute('aria-label', isDark ? '切换至日间模式' : '切换至夜间模式');
     },
 
     stopDeviceListener: function () {
@@ -94,11 +79,8 @@ VOID_Ui.DarkModeSwitcher = {
 
         this.mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
         this.mediaListener = function (event) {
-            var override = self.getOverride();
-            if (!override) {
+            if (!self.getOverride()) {
                 self.apply(event.matches);
-            } else {
-                self.updateControl(override === 'dark');
             }
         };
 

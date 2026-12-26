@@ -50,7 +50,7 @@ $setting = $GLOBALS['VOIDSetting'];
         <aside hidden id="setting-panel">
             <section>
                 <div id="toggle-night">
-                    <button type="button" aria-label="切换主题颜色模式" title="切换主题颜色模式" onclick="VOID_Ui.DarkModeSwitcher.toggleByHand();"><i aria-hidden="true"></i></button>
+                    <button type="button" aria-label="切换主题颜色模式" onclick="VOID_Ui.DarkModeSwitcher.toggleByHand();"><i aria-hidden="true"></i></button>
                 </div>
                 <div id="adjust-text-container">
                     <div class="adjust-text-item">

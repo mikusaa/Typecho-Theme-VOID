@@ -227,8 +227,8 @@ temp/
 - 保持 `includes/head.php` 中的首次绘制逻辑与 `assets/js/header/theme-mode.js` 中的运行时
   状态一致，避免闪烁和状态分歧；`includes/header.php` 不再读取主题 Cookie 输出 `theme-dark`。
 - `#toggle-night` 保留经典两列布局、当前状态二态图标（浅色太阳 / 深色月亮）与原版
-  `1.2s` 旋转（`600ms` 中点换色、`1000ms` 清理）手感；通过动态 `aria-label` 与 `title`
-  提示是否跟随系统及下次点击是否恢复跟随。
+  `1.2s` 旋转（`600ms` 中点换色、`1000ms` 清理）手感；不设置鼠标悬停 `title` 提示，
+  仅通过 `aria-label` 提供无障碍动作名称。
 - 使用现有的点分版本比较和历史 `3.54` 归一化；不要替换为 `parseFloat`。
 - 减少动态效果模式应直接改变状态（`0ms`），不执行装饰性过渡。
 

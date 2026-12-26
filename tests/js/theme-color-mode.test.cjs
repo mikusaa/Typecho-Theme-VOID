@@ -268,7 +268,8 @@ test('default mode follows prefers-color-scheme and subscribes idempotently', ()
     assert.equal(body.classList.contains('theme-dark'), true);
     assert.equal(html.style.colorScheme, 'dark');
     assert.equal(controlAttributes.get('data-theme-state'), 'dark');
-    assert.equal(controlAttributes.get('aria-label'), '当前为夜间模式（跟随系统）；点击切换至日间模式');
+    assert.equal(controlAttributes.get('aria-label'), '切换至日间模式');
+    assert.equal(controlAttributes.has('title'), false);
     assert.equal(colorQuery.listeners.size, 1);
     assert.equal(environment.getStorageListenerStats().size, 1);
 
@@ -277,7 +278,8 @@ test('default mode follows prefers-color-scheme and subscribes idempotently', ()
     assert.equal(body.classList.contains('theme-dark'), false);
     assert.equal(html.style.colorScheme, 'light');
     assert.equal(controlAttributes.get('data-theme-state'), 'light');
-    assert.equal(controlAttributes.get('aria-label'), '当前为日间模式（跟随系统）；点击切换至夜间模式');
+    assert.equal(controlAttributes.get('aria-label'), '切换至夜间模式');
+    assert.equal(controlAttributes.has('title'), false);
 
     switcher.checkColorScheme();
     assert.equal(colorQuery.listeners.size, 1);
@@ -300,19 +302,15 @@ test('manual toggle persists only mismatches with OS and clears on match', () =>
     assert.equal(lightEnv.storage.values.get('void_theme_override'), 'dark');
     assert.equal(lightEnv.html.classList.contains('theme-dark'), true);
     assert.equal(lightEnv.controlAttributes.get('data-theme-state'), 'dark');
-    assert.equal(
-        lightEnv.controlAttributes.get('aria-label'),
-        '当前为夜间模式（已手动锁定）；点击切换至日间模式并恢复跟随系统'
-    );
+    assert.equal(lightEnv.controlAttributes.get('aria-label'), '切换至日间模式');
+    assert.equal(lightEnv.controlAttributes.has('title'), false);
 
     lightEnv.switcher.toggleByHand();
     assert.equal(lightEnv.storage.values.has('void_theme_override'), false);
     assert.equal(lightEnv.html.classList.contains('theme-dark'), false);
     assert.equal(lightEnv.controlAttributes.get('data-theme-state'), 'light');
-    assert.equal(
-        lightEnv.controlAttributes.get('aria-label'),
-        '当前为日间模式（跟随系统）；点击切换至夜间模式'
-    );
+    assert.equal(lightEnv.controlAttributes.get('aria-label'), '切换至夜间模式');
+    assert.equal(lightEnv.controlAttributes.has('title'), false);
     assert.equal(lightEnv.getSetTimeoutCount(), 0, 'reduced motion applies toggle synchronously');
 
     // OS starts dark
@@ -330,35 +328,23 @@ test('manual toggle persists only mismatches with OS and clears on match', () =>
     assert.equal(darkEnv.html.classList.contains('theme-dark'), false);
 });
 
-test('overnight OS flips keep manual override locked and update restore hint dynamically', () => {
+test('overnight OS flips keep manual override locked until user toggles back', () => {
     const environment = loadThemeEnvironment(false);
-    const { colorQuery, controlAttributes, html, storage, switcher } = environment;
+    const { colorQuery, html, storage, switcher } = environment;
 
     switcher.checkColorScheme();
     switcher.toggleByHand();
     assert.equal(storage.values.get('void_theme_override'), 'dark');
-    assert.equal(
-        controlAttributes.get('title'),
-        '当前为夜间模式（已手动锁定）；点击切换至日间模式并恢复跟随系统'
-    );
 
     // Night falls: OS becomes dark while user lock stays 'dark'.
     colorQuery.emit(true);
     assert.equal(storage.values.get('void_theme_override'), 'dark');
     assert.equal(html.classList.contains('theme-dark'), true);
-    assert.equal(
-        controlAttributes.get('title'),
-        '当前为夜间模式（已手动锁定）；点击切换至日间模式'
-    );
 
     // Morning arrives: OS returns light while user lock stays 'dark'.
     colorQuery.emit(false);
     assert.equal(storage.values.get('void_theme_override'), 'dark');
     assert.equal(html.classList.contains('theme-dark'), true);
-    assert.equal(
-        controlAttributes.get('title'),
-        '当前为夜间模式（已手动锁定）；点击切换至日间模式并恢复跟随系统'
-    );
 
     switcher.toggleByHand();
     assert.equal(storage.values.has('void_theme_override'), false);
@@ -451,7 +437,10 @@ test('first-paint templates use localStorage with try/catch and remove cookie/co
     assert.doesNotMatch(headTemplate, /document\.cookie/);
     assert.doesNotMatch(headerTemplate, /void_theme_override/);
     assert.doesNotMatch(headerTemplate, /colorScheme/);
-    assert.doesNotMatch(footerTemplate, /data-theme-state=/);
+    const toggleNightMatch = footerTemplate.match(/<div id="toggle-night">[\s\S]*?<\/div>/);
+    assert.ok(toggleNightMatch, 'footer template should contain #toggle-night container');
+    assert.doesNotMatch(toggleNightMatch[0], /data-theme-state=/);
+    assert.doesNotMatch(toggleNightMatch[0], /\btitle=/);
 });
 
 test('serif toggle injects the local stylesheet into head once and preserves the cookie contract', () => {
