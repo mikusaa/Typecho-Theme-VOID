@@ -445,7 +445,6 @@ $GLOBALS['VOIDVersion'] = '版本 ' . $attackPayload;
 $GLOBALS['VOIDSetting'] = array(
     'brandFont' => array(),
     'buildTime' => '',
-    'colorScheme' => 3,
     'desktopBannerHeight' => '',
     'enableMath' => false,
     'head' => '',
@@ -515,7 +514,7 @@ if (is_array($voidConfig)) {
     outputSerializationAssertSame(true, $voidConfig['PJAX'], 'VOIDConfig 保留布尔值');
     outputSerializationAssertSame(false, $voidConfig['enableMath'], 'VOIDConfig 保留 false 布尔值');
     outputSerializationAssertSame('', $voidConfig['mathJaxUrl'], '关闭公式解析时不公开 MathJax 资源地址');
-    outputSerializationAssertSame(3, $voidConfig['colorScheme'], 'VOIDConfig 保留整数值');
+    outputSerializationAssertSame(false, array_key_exists('colorScheme', $voidConfig), 'VOIDConfig 不再输出已退役的 colorScheme');
     outputSerializationAssertSame(2, $voidConfig['headerMode'], 'VOIDConfig 保留 headerMode 整数值');
     outputSerializationAssertSame(true, $voidConfig['lazyload'], 'VOIDConfig 保留唯一公开懒加载开关');
     outputSerializationAssertSame(false, array_key_exists('browserLevelLoadingLazy', $voidConfig), 'VOIDConfig 不再输出已退役的懒加载模式');

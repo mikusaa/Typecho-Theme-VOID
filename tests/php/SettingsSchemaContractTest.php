@@ -73,7 +73,7 @@ function settingsContractDefaultToken($value)
 }
 
 $expectedThemeKeys = array(
-    'defaultBanner', 'indexBannerTitle', 'indexBannerSubtitle', 'colorScheme', 'indexStyle',
+    'defaultBanner', 'indexBannerTitle', 'indexBannerSubtitle', 'indexStyle',
     'reward', 'serifincontent', 'lazyload', 'enableMath', 'commentNotification', 'head', 'footer',
     'pjax', 'pjaxreload', 'serviceworker', 'advance'
 );
@@ -88,7 +88,7 @@ $expectedFieldKeys = array(
     'posttype', 'showfullcontent', 'showTOC', 'showOutdated'
 );
 $expectedRetiredKeys = array(
-    'darkModeTime', 'followSystemColorScheme', 'bluredLazyload', 'CDNType',
+    'colorScheme', 'darkModeTime', 'followSystemColorScheme', 'bluredLazyload', 'CDNType',
     'browserLevelLoadingLazy', 'feedContentMode', 'siteBg', 'siteBgVertical'
 );
 
@@ -156,6 +156,7 @@ $advancedInput = array(
     'useFiraCodeFont' => 'true',
     'commentFoldThreshold' => array('7', '2.5'),
     'unknownCustomSetting' => array('kept' => true),
+    'colorScheme' => 2,
     'darkModeTime' => array('start' => 22, 'end' => 7),
     'feedContentMode' => 1
 );
@@ -168,7 +169,7 @@ Helper::$options = new SettingsContractOptions(array(
 $GLOBALS['VOIDPluginREQ'] = '1.4.0';
 
 $desktop = VOID_Settings_Resolver::resolve(Helper::$options, array('isMobile' => false));
-settingsContractAssertSame(3, $desktop['colorScheme'], '旧颜色模式通过 compatibility fallback 归一为跟随设备');
+settingsContractAssertSame(false, array_key_exists('colorScheme', $desktop), '已退役的 colorScheme 不进入运行时');
 settingsContractAssertSame(false, $desktop['lazyload'], '公开主题设置优先于同名高级设置');
 settingsContractAssertSame(true, $desktop['pjax'], '缺少 PJAX 设置时默认启用');
 settingsContractAssertSame('<script>theme extension</script>', $desktop['head'], 'head 自由格式扩展内容原样保留');
@@ -335,7 +336,8 @@ foreach (VOID_Settings_Schema::forSource('advanced', false) as $key => $definiti
     }
     $token = settingsContractDefaultToken($definition['default']);
     $needle = $token === '未设置' ? '未设置' : '`' . $token . '`';
-    settingsContractAssertSame(true, strpos($documentedRows[$key], '`' . $definition['type'] . '`，') !== false, $key . ' 文档类型与 schema 一致');
+    $expectedDocType = str_replace('|', '\\|', $definition['type']);
+    settingsContractAssertSame(true, strpos($documentedRows[$key], '`' . $expectedDocType . '`，') !== false, $key . ' 文档类型与 schema 一致');
     settingsContractAssertSame(true, strpos($documentedRows[$key], $needle) !== false, $key . ' 文档默认值与 schema 一致');
 
     if (strpos($definition['type'], 'enum') !== false) {
@@ -376,7 +378,7 @@ $frontend = VOID_Settings_FrontendConfig::build($frontendSettings, array(
     'unknownRuntimeValue' => 'must not leak'
 ));
 $expectedFrontendKeys = array(
-    'colorScheme', 'indexStyle', 'lazyload', 'enableMath', 'PJAX', 'headerMode',
+    'indexStyle', 'lazyload', 'enableMath', 'PJAX', 'headerMode',
     'lineNumbers', 'VOIDPlugin', 'searchBase', 'home', 'buildTime', 'mathJaxUrl',
     'emotesBase', 'votePath', 'fontStylesheets', 'lazyAssets', 'version'
 );

@@ -28,17 +28,18 @@ if (isset($_POST['void_action'])) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <script>
     (function () {
-        var mode = <?php echo intval($setting['colorScheme']); ?>;
-        var override = document.cookie.match(/(?:^|; )void_theme_override=(light|dark)(?:;|$)/);
-        var isDark = false;
-
-        if (override) {
-            isDark = override[1] === 'dark';
-        } else if (mode === 2) {
-            isDark = true;
-        } else if (mode === 3) {
-            isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var override = null;
+        try {
+            var stored = window.localStorage.getItem('void_theme_override');
+            if (stored === 'light' || stored === 'dark') {
+                override = stored;
+            }
+        } catch (err) {
+            override = null;
         }
+        var isDark = override
+            ? override === 'dark'
+            : !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
         document.documentElement.classList.toggle('theme-dark', isDark);
         document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';

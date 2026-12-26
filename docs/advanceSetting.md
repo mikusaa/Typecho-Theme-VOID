@@ -12,8 +12,8 @@ JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验
 | `name` | `string`，`""` | 左上角站点名；留空时使用 Typecho 站点标题。 |
 | `buildTime` | `string`，`""` | 手动指定建站时间，用于页脚运行时间计算；支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:MM` 或 ISO 8601 格式（如 `2017-12-28`、`2017-12-28T08:30`、`2017-12-28T08:30:00+08:00`）。留空或格式无效时自动取最早一篇公开文章或独立页面的发布时间。 |
 | `brandFont` | `object`，`{"src":"","style":"normal","weight":"normal"}` | 自定义站点名字体，包含 `src`、`style`、`weight`。`src` 留空时不加载；远程字体服务器需要允许跨域访问。`style` 可为 `normal`、`italic` 或 `oblique`，`weight` 可为 `normal`、`bold`、`bolder`、`lighter` 或三位数字字重。 |
-| `desktopBannerHeight` | `number|string`，`""` | 桌面端头图最小高度，单位为视口高度百分比 `vh`。 |
-| `mobileBannerHeight` | `number|string`，`""` | 移动端头图最小高度，单位为 `vh`。 |
+| `desktopBannerHeight` | `number\|string`，`""` | 桌面端头图最小高度，单位为视口高度百分比 `vh`。 |
+| `mobileBannerHeight` | `number\|string`，`""` | 移动端头图最小高度，单位为 `vh`。 |
 
 `brandFont` 示例：
 
@@ -32,9 +32,9 @@ JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验
 | 设置 | 类型与默认值 | 说明 |
 | --- | --- | --- |
 | `headerMode` | `enum`，`1` | 导航栏模式：`0` 随滚动显隐，`1` 固定，`2` 不固定。 |
-| `headerModeMobile` | `enum|null`，未设置 | 移动设备的导航栏模式：`0` 随滚动显隐，`1` 固定，`2` 不固定；未设置或无效时沿用 `headerMode`。移动设备由服务端 User-Agent 判断，缩窄桌面浏览器窗口不会触发。 |
-| `link` | `array`，`[]` | 设置面板中的社交链接。每项必须包含 `name`、`icon`、`href`、`target`；`icon` 对应主题已有的 `voidicon-*` 图标名；`href` 只接受 HTTP(S)、站内相对地址和 `mailto:`，其他协议（如 `javascript:`）的条目不会输出。 |
-| `nav` | `array`，`[]` | 桌面和移动导航中的自定义分组。每组包含 `name` 和 `items`；子项包含 `link`、`title`，可选 `target`，未设置时使用 `_blank`；`link` 只接受 HTTP(S)、站内相对地址和 `mailto:`，其他协议的子项不会输出。 |
+| `headerModeMobile` | `enum\|null`，未设置 | 移动设备的导航栏模式：`0` 随滚动显隐，`1` 固定，`2` 不固定；未设置或无效时沿用 `headerMode`。移动设备由服务端 User-Agent 判断，缩窄桌面浏览器窗口不会触发。 |
+| `link` | `array`，`[]` | 设置面板中的社交链接。每项包含 `name`、`icon`、`href`、`target`；`icon` 对应主题已有的 `voidicon-*` 图标名，`href` 仅支持 HTTP(S)、站内相对路径和 `mailto:`。 |
+| `nav` | `array`，`[]` | 桌面和移动导航中的自定义分组。每组包含 `name` 和 `items`；子项包含 `link`、`title`，可选 `target`（默认 `_blank`），`link` 仅支持 HTTP(S)、站内相对路径和 `mailto:`。 |
 
 ## 正文与代码
 
@@ -57,7 +57,7 @@ JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验
 
 `[5, 1.5]` 表示点踩数至少为 5，且至少达到点赞数的 1.5 倍时折叠。访客仍可手动展开评论。
 
-评论提示语（`commentNotification`）已迁至主题后台设置中的“评论提示语”多行文本框，支持换行与 Markdown / HTML 行内语法（加粗、斜体、删除线、行内代码与链接）。旧配置中留在超高级设置的 `commentNotification` 在新设置尚未保存前仍会自动回退生效，打开主题设置页时也会自动回填。
+评论提示语已移至主题后台设置；旧配置中留在这里的 `commentNotification` 在新设置保存前仍会自动生效，打开设置页时也会自动回填。
 
 ## 图片加载
 
@@ -65,7 +65,9 @@ JSON 不支持注释或末尾多余的逗号。保存前建议使用 JSON 校验
 
 头图、首页与归档封面、表情由主题根据位置自动安排加载优先级，不受该开关控制。
 
-以下旧版配置项已停用：`darkModeTime`、`followSystemColorScheme`、`bluredLazyload`、`CDNType`、`browserLevelLoadingLazy`、`feedContentMode`、`siteBg` 和 `siteBgVertical`。旧配置中保留这些字段会被自动忽略，无需手动删除，也不会再生效。
+## 已停用的旧配置
+
+以下旧版配置项已停用：`colorScheme`、`darkModeTime`、`followSystemColorScheme`、`bluredLazyload`、`CDNType`、`browserLevelLoadingLazy`、`feedContentMode`、`siteBg` 和 `siteBgVertical`。旧配置中保留这些字段会被自动忽略，无需手动删除，也不会再生效。
 
 ## 自定义字段与扩展代码
 

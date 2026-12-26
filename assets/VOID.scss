@@ -431,7 +431,7 @@ p.notice {
                 width: 62px;
                 height: 62px;
                 line-height: 62px;
-                color: $fadeColor;
+                color: #e5bd16;
                 padding: 0;
                 border: 0;
                 border-radius: 50%;
@@ -453,7 +453,7 @@ p.notice {
                     display: block;
                 }
                 i::before {
-                    content: '\e808';
+                    content: '\f185';
                     display: flex;
                     width: 100%;
                     height: 100%;
@@ -465,7 +465,10 @@ p.notice {
                     align-items: center;
                 }
                 .theme-dark & {
-                    color: $td-textColor-dark;
+                    color: $td-textColor-light;
+                    i::before {
+                        content: '\f186';
+                    }
                 }
                 &[data-theme-state='light'] {
                     color: #e5bd16;

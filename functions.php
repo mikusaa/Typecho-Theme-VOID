@@ -87,9 +87,6 @@ function VOID_addSchemaFormElements($container, $source, $method)
 function themeConfig($form)
 {
     $options = Helper::options();
-    if ($options->colorScheme !== null) {
-        $options->colorScheme = (string) Utils::normalizeColorScheme($options->colorScheme);
-    }
     if ($options->commentNotification === null) {
         require_once __DIR__ . '/libs/Settings/bootstrap.php';
         $legacyCommentNotification = VOID_Settings_Resolver::resolveLegacyAdvancedValue(

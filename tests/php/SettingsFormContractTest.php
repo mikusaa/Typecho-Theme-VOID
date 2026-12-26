@@ -186,7 +186,13 @@ foreach (array('theme' => $themeForm->items, 'field' => $fieldForm->items) as $s
     }
 }
 
-settingsFormAssertSame('3', Helper::options()->colorScheme, 'themeConfig 使用 schema 兼容回退更新旧颜色选项');
+settingsFormAssertSame(
+    false,
+    in_array('colorScheme', array_map(function ($element) {
+        return $element->name;
+    }, $themeForm->items), true),
+    'themeConfig 不再渲染已退役的 colorScheme 表单项'
+);
 
 $legacyOptions = new SettingsFormOptions();
 $legacyOptions->advance = json_encode(array('commentNotification' => '请先阅读 [评论规则](/about)'));

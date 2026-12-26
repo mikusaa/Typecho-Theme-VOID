@@ -99,7 +99,7 @@ if (document.getElementById('void-check-update')) {
             appendVOIDUpdateLink(container, '点击下载', downloadUrl);
             container.appendChild(document.createElement('br'));
             container.appendChild(document.createTextNode('您目前的版本：VOID ' + String(VOIDVersion) + '。'));
-            appendVOIDUpdateLink(container, '👉查看新版亮点', obj.html_url, true);
+            appendVOIDUpdateLink(container, '查看新版亮点', obj.html_url, true);
         } else {
             container.textContent = '您目前使用的是最新版主题。';
         }

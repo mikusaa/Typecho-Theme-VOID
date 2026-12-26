@@ -333,7 +333,6 @@ $GLOBALS['VOIDVersion'] = 'test';
 $GLOBALS['VOIDSetting'] = array(
     'brandFont' => array(),
     'buildTime' => '',
-    'colorScheme' => 3,
     'desktopBannerHeight' => '',
     'enableMath' => false,
     'head' => '',

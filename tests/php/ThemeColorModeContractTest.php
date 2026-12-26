@@ -63,19 +63,28 @@ function themeColorAssertSame($expected, $actual, $message)
     echo '  actual:   ' . var_export($actual, true) . "\n";
 }
 
-foreach (array(1, 2, 3, '1', '2', '3') as $mode) {
-    themeColorAssertSame((int) $mode, Utils::normalizeColorScheme($mode), 'valid mode ' . var_export($mode, true));
-}
-
-foreach (array(0, '0', null, false, true, '', 'invalid', '1foo', 1.0, 4, '4') as $mode) {
-    themeColorAssertSame(3, Utils::normalizeColorScheme($mode), 'legacy or invalid mode ' . var_export($mode, true));
-}
-
 $GLOBALS['VOIDPluginREQ'] = '1.4.0';
+
+foreach (array('0', '1', '2', '3') as $legacyMode) {
+    Helper::$options = new ThemeColorTestOptions(array(
+        'colorScheme' => $legacyMode,
+        'advance' => json_encode(array(
+            'colorScheme' => (int) $legacyMode
+        ))
+    ));
+    $settings = Utils::getVOIDSettings();
+    themeColorAssertSame(
+        false,
+        array_key_exists('colorScheme', $settings),
+        'retired colorScheme ' . var_export($legacyMode, true) . ' is filtered from runtime settings'
+    );
+}
+
 Helper::$options = new ThemeColorTestOptions(array(
     'colorScheme' => '0',
     'feedContentMode' => 'invalid',
     'advance' => json_encode(array(
+        'colorScheme' => 2,
         'darkModeTime' => array('start' => 21, 'end' => 6),
         'followSystemColorScheme' => true,
         'bluredLazyload' => true,
@@ -88,7 +97,7 @@ Helper::$options = new ThemeColorTestOptions(array(
 ));
 
 $settings = Utils::getVOIDSettings();
-themeColorAssertSame(3, $settings['colorScheme'], 'saved scheduled mode migrates to device-following');
+themeColorAssertSame(false, array_key_exists('colorScheme', $settings), 'colorScheme is filtered from runtime settings');
 themeColorAssertSame(false, array_key_exists('darkModeTime', $settings), 'darkModeTime is filtered from runtime settings');
 themeColorAssertSame(false, array_key_exists('followSystemColorScheme', $settings), 'legacy device flag is filtered from runtime settings');
 themeColorAssertSame(false, array_key_exists('bluredLazyload', $settings), 'retired blurred lazy-load flag is filtered from runtime settings');

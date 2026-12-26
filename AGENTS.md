@@ -218,14 +218,19 @@ temp/
 
 ### 主题颜色
 
-- 保持跟随设备、固定浅色和固定深色行为。已删除的定时模式值 `0` 和无效的
-  已保存值应视为跟随设备模式 `3`；绝不能重新利用旧数值。
+- 全站默认跟随设备 `prefers-color-scheme` 并实时响应系统变化；后台 `colorScheme`
+  设置已退役，历史配置和 `advance` JSON 中该键继续被过滤，不得重新启用。
+- 使用 `localStorage` 键 `void_theme_override`（值 `'light'` 或 `'dark'`）仅记录
+  与当前系统偏好**不一致**的手动选择；用户手动切回与系统一致的模式时删除该键
+  并恢复跟随系统；跨昼夜系统自动变化不自动清除已存偏好。所有 `localStorage`
+  读写均需 `try/catch` 降级到页内状态，并监听 `window` 的 `storage` 事件同步多标签页。
 - 保持 `includes/head.php` 中的首次绘制逻辑与 `assets/js/header/theme-mode.js` 中的运行时
-  状态一致，避免闪烁和状态分歧。
-- 除非新的产品决定要求改变，否则保持前端循环
-  `auto -> manual light -> manual dark -> auto`。
+  状态一致，避免闪烁和状态分歧；`includes/header.php` 不再读取主题 Cookie 输出 `theme-dark`。
+- `#toggle-night` 保留经典两列布局、当前状态二态图标（浅色太阳 / 深色月亮）与原版
+  `1.2s` 旋转（`600ms` 中点换色、`1000ms` 清理）手感；通过动态 `aria-label` 与 `title`
+  提示是否跟随系统及下次点击是否恢复跟随。
 - 使用现有的点分版本比较和历史 `3.54` 归一化；不要替换为 `parseFloat`。
-- 减少动态效果模式应直接改变状态，不执行装饰性过渡。
+- 减少动态效果模式应直接改变状态（`0ms`），不执行装饰性过渡。
 
 ### Service Worker 与缓存
 

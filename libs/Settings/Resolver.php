@@ -140,7 +140,6 @@ class VOID_Settings_Resolver
 
         return match ($normalizer) {
             'boolean' => self::normalizeBoolean($value, $fallback),
-            'colorScheme' => self::normalizeColorScheme($value),
             'integerEnum' => self::normalizeIntegerEnum($value, $definition['allowedValues'], $fallback),
             'optionalIntegerEnum' => self::normalizeIntegerEnum($value, $definition['allowedValues'], null),
             'height' => self::normalizeHeight($value, $fallback),
@@ -153,19 +152,6 @@ class VOID_Settings_Resolver
             'discard' => null,
             default => self::normalizeString($value, $fallback)
         };
-    }
-
-    public static function normalizeColorScheme($value)
-    {
-        if (is_int($value)) {
-            $mode = $value;
-        } elseif (is_string($value) && preg_match('/^[123]$/D', $value)) {
-            $mode = intval($value);
-        } else {
-            return 3;
-        }
-
-        return in_array($mode, array(1, 2, 3), true) ? $mode : 3;
     }
 
     private static function normalizeBoolean($value, $fallback)

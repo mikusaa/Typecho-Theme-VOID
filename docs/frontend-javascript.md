@@ -163,7 +163,6 @@ PJAX 请求与完整页面使用同一 URL，服务端按 `X-PJAX` 请求头决�
 | --- | --- | --- |
 | `User-Agent`、`X-Wap-Profile`、`Accept`（`Utils::isMobile()`） | `body.mobile`；首页与归档的摘要长度；设置了 `headerModeMobile` 时的导航栏模式 | 否 |
 | `User-Agent`（`Utils::isIosSafari()`） | `body.ios-safari` | 否 |
-| `void_theme_override` Cookie | `body.theme-dark` | 是：`<head>` 和 `<body>` 开头的内联脚本按 Cookie 与系统配色重新设置 |
 | `serif` Cookie | `body.serif` 与衬线字体样式表 | 否 |
 | `textsize` Cookie | `body[fontsize]` | 否 |
 | Typecho 登录 Cookie | 登录面板、后台入口与编辑链接 | 否 |

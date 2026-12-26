@@ -118,7 +118,7 @@ Alert 或图集时，顺序本身决定最终 HTML；任何调整都需要先建
 编号流程。
 
 Feed 上下文从 Typecho 内容组件的 `parameter.type` 或 `parameter.isFeed` 判断。主题仍会
-转换注音、图片、表情、PhotoSets 与 Alerts，最后删除无法在阅读器工作的主题 class、
+转换注音、图片、表情、PhotoSets、Alerts 与 Videos，最后删除无法在阅读器工作的主题 class、
 `style`、`loading`、`data-*`、`no-pjax` 和交互容器，同时保留正文、图片、图题、Alert
 标题与内容顺序。
 

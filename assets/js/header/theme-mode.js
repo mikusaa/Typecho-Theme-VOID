@@ -1,31 +1,45 @@
 VOID_Ui.DarkModeSwitcher = {
+    storageKey: 'void_theme_override',
+    memoryOverride: null,
     mediaQuery: null,
     mediaListener: null,
+    storageListener: null,
     switchTimer: null,
     cleanupTimer: null,
 
     getOverride: function () {
-        var value = VOID_Util.getCookie('void_theme_override');
-        return value === 'light' || value === 'dark' ? value : null;
+        try {
+            var value = window.localStorage.getItem(this.storageKey);
+            this.memoryOverride = value === 'light' || value === 'dark' ? value : null;
+            return this.memoryOverride;
+        } catch (err) {
+            return this.memoryOverride;
+        }
     },
 
-    getMode: function () {
-        var mode = parseInt(VOIDConfig.colorScheme, 10);
-        return mode >= 1 && mode <= 3 ? mode : 3;
+    setOverride: function (value) {
+        var normalized = value === 'light' || value === 'dark' ? value : null;
+        this.memoryOverride = normalized;
+
+        try {
+            if (normalized) {
+                window.localStorage.setItem(this.storageKey, normalized);
+            } else {
+                window.localStorage.removeItem(this.storageKey);
+            }
+        } catch (err) {
+            // 存储不可用时保留页内状态降级
+        }
     },
 
-    getConfiguredState: function () {
-        var mode = this.getMode();
+    getSystemDark: function () {
+        return !!(window.matchMedia
+            && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    },
 
-        if (mode === 2) {
-            return true;
-        }
-        if (mode === 3) {
-            return window.matchMedia
-                ? window.matchMedia('(prefers-color-scheme: dark)').matches
-                : false;
-        }
-        return false;
+    getEffectiveDark: function () {
+        var override = this.getOverride();
+        return override ? override === 'dark' : this.getSystemDark();
     },
 
     apply: function (isDark) {
@@ -39,22 +53,26 @@ VOID_Ui.DarkModeSwitcher = {
 
     updateControl: function (isDark) {
         var control = document.querySelector('#toggle-night button');
-        var state = this.getOverride() || 'auto';
+        var override = this.getOverride();
+        var systemDark = this.getSystemDark();
+        var curLabel = isDark ? '夜间模式' : '日间模式';
+        var nextDark = !isDark;
+        var nextLabel = nextDark ? '夜间模式' : '日间模式';
         var label;
 
         if (!control) {
             return;
         }
 
-        if (state === 'light') {
-            label = '日间模式；切换至夜间模式';
-        } else if (state === 'dark') {
-            label = '夜间模式；恢复跟随主题设置';
+        if (!override) {
+            label = '当前为' + curLabel + '（跟随系统）；点击切换至' + nextLabel;
+        } else if (nextDark === systemDark) {
+            label = '当前为' + curLabel + '（已手动锁定）；点击切换至' + nextLabel + '并恢复跟随系统';
         } else {
-            label = '跟随主题设置，当前为' + (isDark ? '夜间' : '日间') + '模式；切换至日间模式';
+            label = '当前为' + curLabel + '（已手动锁定）；点击切换至' + nextLabel;
         }
 
-        control.setAttribute('data-theme-state', state);
+        control.setAttribute('data-theme-state', isDark ? 'dark' : 'light');
         control.setAttribute('aria-label', label);
         control.setAttribute('title', label);
     },
@@ -76,27 +94,47 @@ VOID_Ui.DarkModeSwitcher = {
 
         this.mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
         this.mediaListener = function (event) {
-            if (!self.getOverride() && self.getMode() === 3) {
+            var override = self.getOverride();
+            if (!override) {
                 self.apply(event.matches);
+            } else {
+                self.updateControl(override === 'dark');
             }
         };
 
         this.mediaQuery.addEventListener('change', this.mediaListener);
     },
 
-    checkColorScheme: function () {
-        var override = this.getOverride();
-        var mode = this.getMode();
+    stopStorageListener: function () {
+        if (this.storageListener && window.removeEventListener) {
+            window.removeEventListener('storage', this.storageListener);
+        }
+        this.storageListener = null;
+    },
 
-        this.stopDeviceListener();
-        this.apply(override ? override === 'dark' : this.getConfiguredState());
+    startStorageListener: function () {
+        var self = this;
 
-        if (override) {
+        if (!window.addEventListener) {
             return;
         }
-        if (mode === 3) {
-            this.startDeviceListener();
-        }
+
+        this.storageListener = function (event) {
+            if (!event || (event.key !== null && event.key !== self.storageKey)) {
+                return;
+            }
+            self.apply(self.getEffectiveDark());
+        };
+
+        window.addEventListener('storage', this.storageListener);
+    },
+
+    checkColorScheme: function () {
+        this.stopDeviceListener();
+        this.startDeviceListener();
+        this.stopStorageListener();
+        this.startStorageListener();
+        this.apply(this.getEffectiveDark());
     },
 
     toggleByHand: function () {
@@ -104,20 +142,15 @@ VOID_Ui.DarkModeSwitcher = {
         var rotate = !VOID_Util.prefersReducedMotion();
         var toggle = document.getElementById('toggle-night');
         var applyToggle = function () {
-            var override = self.getOverride();
+            var targetDark = !self.getEffectiveDark();
+            var systemDark = self.getSystemDark();
 
-            if (!override) {
-                VOID_Util.setCookie('void_theme_override', 'light', 0);
-                self.stopDeviceListener();
-                self.apply(false);
-            } else if (override === 'light') {
-                VOID_Util.setCookie('void_theme_override', 'dark', 0);
-                self.stopDeviceListener();
-                self.apply(true);
+            if (targetDark === systemDark) {
+                self.setOverride(null);
             } else {
-                VOID_Util.removeCookie('void_theme_override');
-                self.checkColorScheme();
+                self.setOverride(targetDark ? 'dark' : 'light');
             }
+            self.apply(targetDark);
         };
 
         if (self.switchTimer !== null) {
@@ -135,7 +168,11 @@ VOID_Ui.DarkModeSwitcher = {
             return;
         }
 
-        if (toggle) toggle.classList.add('switching');
+        if (toggle) {
+            toggle.classList.remove('switching');
+            void toggle.offsetWidth;
+            toggle.classList.add('switching');
+        }
         self.switchTimer = window.setTimeout(function () {
             self.switchTimer = null;
             applyToggle();

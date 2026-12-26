@@ -61,15 +61,54 @@ class FakeMediaQuery {
     }
 }
 
-function loadThemeEnvironment(mode, prefersDark = false, options = {}) {
+class FakeStorage {
+    constructor(throws = false) {
+        this.values = new Map();
+        this.throws = throws;
+    }
+
+    getItem(key) {
+        if (this.throws) {
+            throw new Error('SecurityError');
+        }
+        return this.values.has(key) ? this.values.get(key) : null;
+    }
+
+    setItem(key, value) {
+        if (this.throws) {
+            throw new Error('SecurityError');
+        }
+        this.values.set(key, String(value));
+    }
+
+    removeItem(key) {
+        if (this.throws) {
+            throw new Error('SecurityError');
+        }
+        this.values.delete(key);
+    }
+
+    clear() {
+        if (this.throws) {
+            throw new Error('SecurityError');
+        }
+        this.values.clear();
+    }
+}
+
+function loadThemeEnvironment(prefersDark = false, options = {}) {
     const cookies = new Map();
+    const storage = new FakeStorage(Boolean(options.storageThrows));
+    const windowListeners = new Map();
+    let windowAddCount = 0;
+    let windowRemoveCount = 0;
     const colorQuery = new FakeMediaQuery(prefersDark);
     const reducedMotionQuery = new FakeMediaQuery(
         options.reducedMotion === undefined ? true : options.reducedMotion
     );
     const html = { classList: new FakeClassList(), style: {} };
     const body = { classList: new FakeClassList() };
-    const toggle = { classList: new FakeClassList() };
+    const toggle = { classList: new FakeClassList(), offsetWidth: 0 };
     const elementsById = new Map([['toggle-night', toggle]]);
     const timers = [];
     let nextTimerId = 1;
@@ -126,6 +165,25 @@ function loadThemeEnvironment(mode, prefersDark = false, options = {}) {
     });
 
     const window = {
+        localStorage: storage,
+        addEventListener(name, listener) {
+            if (!windowListeners.has(name)) {
+                windowListeners.set(name, new Set());
+            }
+            windowListeners.get(name).add(listener);
+            if (name === 'storage') {
+                windowAddCount += 1;
+            }
+        },
+        removeEventListener(name, listener) {
+            const listeners = windowListeners.get(name);
+            if (listeners) {
+                listeners.delete(listener);
+            }
+            if (name === 'storage') {
+                windowRemoveCount += 1;
+            }
+        },
         clearTimeout(id) {
             const index = timers.findIndex((timer) => timer.id === id);
             if (index !== -1) timers.splice(index, 1);
@@ -148,7 +206,6 @@ function loadThemeEnvironment(mode, prefersDark = false, options = {}) {
 
     const context = {
         VOIDConfig: {
-            colorScheme: mode,
             fontStylesheets: {
                 serif: 'https://example.test/usr/themes/VOID/assets/fonts/fontsource/noto-serif-sc/5.3.0-r1/wght.css'
             }
@@ -169,89 +226,189 @@ function loadThemeEnvironment(mode, prefersDark = false, options = {}) {
         context,
         controlAttributes,
         cookies,
+        emitStorage(key, newValue) {
+            if (key === null) {
+                storage.values.clear();
+            } else if (newValue === null) {
+                storage.values.delete(key);
+            } else {
+                storage.values.set(key, String(newValue));
+            }
+            const listeners = windowListeners.get('storage');
+            if (listeners) {
+                listeners.forEach((listener) => listener({ key, newValue }));
+            }
+        },
         flushTimer(delay) {
             const index = timers.findIndex((timer) => timer.delay === delay);
             assert.notEqual(index, -1, `expected a ${delay}ms timer`);
             timers.splice(index, 1)[0].callback();
         },
         getSetTimeoutCount: () => setTimeoutCount,
+        getStorageListenerStats: () => ({
+            size: (windowListeners.get('storage') || new Set()).size,
+            addCount: windowAddCount,
+            removeCount: windowRemoveCount
+        }),
         head,
         html,
         pendingTimerDelays: () => timers.map((timer) => timer.delay),
+        storage,
         switcher: context.VOID_Ui.DarkModeSwitcher,
         toggle
     };
 }
 
-test('only modes 1, 2 and 3 remain valid at runtime', () => {
-    const environment = loadThemeEnvironment(3);
-
-    for (const [configured, expected] of [[1, 1], ['2', 2], [3, 3], [0, 3], ['0', 3], [4, 3], ['invalid', 3]]) {
-        environment.context.VOIDConfig.colorScheme = configured;
-        assert.equal(environment.switcher.getMode(), expected);
-    }
-});
-
-test('device mode applies and tracks the media preference without duplicate listeners', () => {
-    const { body, colorQuery, html, switcher } = loadThemeEnvironment(3, true);
+test('default mode follows prefers-color-scheme and subscribes idempotently', () => {
+    const environment = loadThemeEnvironment(true);
+    const { body, colorQuery, controlAttributes, html, switcher } = environment;
 
     switcher.checkColorScheme();
     assert.equal(html.classList.contains('theme-dark'), true);
     assert.equal(body.classList.contains('theme-dark'), true);
     assert.equal(html.style.colorScheme, 'dark');
+    assert.equal(controlAttributes.get('data-theme-state'), 'dark');
+    assert.equal(controlAttributes.get('aria-label'), '当前为夜间模式（跟随系统）；点击切换至日间模式');
     assert.equal(colorQuery.listeners.size, 1);
+    assert.equal(environment.getStorageListenerStats().size, 1);
 
     colorQuery.emit(false);
     assert.equal(html.classList.contains('theme-dark'), false);
     assert.equal(body.classList.contains('theme-dark'), false);
     assert.equal(html.style.colorScheme, 'light');
+    assert.equal(controlAttributes.get('data-theme-state'), 'light');
+    assert.equal(controlAttributes.get('aria-label'), '当前为日间模式（跟随系统）；点击切换至夜间模式');
 
     switcher.checkColorScheme();
     assert.equal(colorQuery.listeners.size, 1);
     assert.equal(colorQuery.addCount, 2);
     assert.equal(colorQuery.removeCount, 1);
+    assert.deepEqual(environment.getStorageListenerStats(), {
+        size: 1,
+        addCount: 2,
+        removeCount: 1
+    });
 });
 
-test('fixed modes do not subscribe to device changes', () => {
-    const light = loadThemeEnvironment(1, true);
-    light.switcher.checkColorScheme();
-    assert.equal(light.html.classList.contains('theme-dark'), false);
-    assert.equal(light.colorQuery.listeners.size, 0);
+test('manual toggle persists only mismatches with OS and clears on match', () => {
+    // OS starts light
+    const lightEnv = loadThemeEnvironment(false);
+    lightEnv.switcher.checkColorScheme();
+    assert.equal(lightEnv.storage.values.has('void_theme_override'), false);
 
-    const dark = loadThemeEnvironment(2, false);
-    dark.switcher.checkColorScheme();
-    assert.equal(dark.html.classList.contains('theme-dark'), true);
-    assert.equal(dark.colorQuery.listeners.size, 0);
+    lightEnv.switcher.toggleByHand();
+    assert.equal(lightEnv.storage.values.get('void_theme_override'), 'dark');
+    assert.equal(lightEnv.html.classList.contains('theme-dark'), true);
+    assert.equal(lightEnv.controlAttributes.get('data-theme-state'), 'dark');
+    assert.equal(
+        lightEnv.controlAttributes.get('aria-label'),
+        '当前为夜间模式（已手动锁定）；点击切换至日间模式并恢复跟随系统'
+    );
+
+    lightEnv.switcher.toggleByHand();
+    assert.equal(lightEnv.storage.values.has('void_theme_override'), false);
+    assert.equal(lightEnv.html.classList.contains('theme-dark'), false);
+    assert.equal(lightEnv.controlAttributes.get('data-theme-state'), 'light');
+    assert.equal(
+        lightEnv.controlAttributes.get('aria-label'),
+        '当前为日间模式（跟随系统）；点击切换至夜间模式'
+    );
+    assert.equal(lightEnv.getSetTimeoutCount(), 0, 'reduced motion applies toggle synchronously');
+
+    // OS starts dark
+    const darkEnv = loadThemeEnvironment(true);
+    darkEnv.switcher.checkColorScheme();
+    darkEnv.switcher.toggleByHand();
+    assert.equal(darkEnv.storage.values.get('void_theme_override'), 'light');
+    assert.equal(darkEnv.html.classList.contains('theme-dark'), false);
+
+    darkEnv.switcher.toggleByHand();
+    assert.equal(darkEnv.storage.values.has('void_theme_override'), false);
+    assert.equal(darkEnv.html.classList.contains('theme-dark'), true);
+
+    darkEnv.colorQuery.emit(false);
+    assert.equal(darkEnv.html.classList.contains('theme-dark'), false);
 });
 
-test('manual cycle overrides device mode and restores live device following', () => {
-    const environment = loadThemeEnvironment(3, true);
-    const { colorQuery, controlAttributes, cookies, html, switcher } = environment;
+test('overnight OS flips keep manual override locked and update restore hint dynamically', () => {
+    const environment = loadThemeEnvironment(false);
+    const { colorQuery, controlAttributes, html, storage, switcher } = environment;
 
     switcher.checkColorScheme();
     switcher.toggleByHand();
-    assert.equal(cookies.get('void_theme_override'), 'light');
-    assert.equal(html.classList.contains('theme-dark'), false);
-    assert.equal(colorQuery.listeners.size, 0);
-    assert.equal(controlAttributes.get('data-theme-state'), 'light');
+    assert.equal(storage.values.get('void_theme_override'), 'dark');
+    assert.equal(
+        controlAttributes.get('title'),
+        '当前为夜间模式（已手动锁定）；点击切换至日间模式并恢复跟随系统'
+    );
 
-    switcher.toggleByHand();
-    assert.equal(cookies.get('void_theme_override'), 'dark');
+    // Night falls: OS becomes dark while user lock stays 'dark'.
+    colorQuery.emit(true);
+    assert.equal(storage.values.get('void_theme_override'), 'dark');
     assert.equal(html.classList.contains('theme-dark'), true);
-    assert.equal(controlAttributes.get('data-theme-state'), 'dark');
+    assert.equal(
+        controlAttributes.get('title'),
+        '当前为夜间模式（已手动锁定）；点击切换至日间模式'
+    );
 
-    colorQuery.matches = false;
+    // Morning arrives: OS returns light while user lock stays 'dark'.
+    colorQuery.emit(false);
+    assert.equal(storage.values.get('void_theme_override'), 'dark');
+    assert.equal(html.classList.contains('theme-dark'), true);
+    assert.equal(
+        controlAttributes.get('title'),
+        '当前为夜间模式（已手动锁定）；点击切换至日间模式并恢复跟随系统'
+    );
+
     switcher.toggleByHand();
-    assert.equal(cookies.has('void_theme_override'), false);
+    assert.equal(storage.values.has('void_theme_override'), false);
     assert.equal(html.classList.contains('theme-dark'), false);
-    assert.equal(colorQuery.listeners.size, 1);
-    assert.equal(controlAttributes.get('data-theme-state'), 'auto');
-    assert.equal(environment.getSetTimeoutCount(), 0, 'reduced motion applies toggle synchronously');
 });
 
-test('animated theme toggle cancels stale timers on rapid clicks and reads fresh override state', () => {
-    const environment = loadThemeEnvironment(3, true, { manualTimers: true, reducedMotion: false });
-    const { cookies, html, switcher, toggle } = environment;
+test('cross-tab storage events sync theme changes and ignore unrelated keys', () => {
+    const environment = loadThemeEnvironment(false);
+    const { html, switcher } = environment;
+
+    switcher.checkColorScheme();
+    assert.equal(html.classList.contains('theme-dark'), false);
+
+    environment.emitStorage('other_key', 'dark');
+    assert.equal(html.classList.contains('theme-dark'), false);
+
+    environment.emitStorage('void_theme_override', 'dark');
+    assert.equal(html.classList.contains('theme-dark'), true);
+
+    environment.emitStorage('void_theme_override', null);
+    assert.equal(html.classList.contains('theme-dark'), false);
+
+    environment.emitStorage('void_theme_override', 'dark');
+    assert.equal(html.classList.contains('theme-dark'), true);
+
+    environment.emitStorage(null, null);
+    assert.equal(html.classList.contains('theme-dark'), false);
+});
+
+test('storage errors fall back gracefully to in-memory override', () => {
+    const environment = loadThemeEnvironment(false, { storageThrows: true });
+    const { colorQuery, html, switcher } = environment;
+
+    switcher.checkColorScheme();
+    assert.equal(html.classList.contains('theme-dark'), false);
+
+    switcher.toggleByHand();
+    assert.equal(html.classList.contains('theme-dark'), true);
+
+    colorQuery.emit(true);
+    assert.equal(html.classList.contains('theme-dark'), true);
+
+    colorQuery.emit(false);
+    switcher.toggleByHand();
+    assert.equal(html.classList.contains('theme-dark'), false);
+});
+
+test('animated theme toggle preserves 600ms/1000ms timing and cancels stale timers on rapid clicks', () => {
+    const environment = loadThemeEnvironment(true, { manualTimers: true, reducedMotion: false });
+    const { html, storage, switcher, toggle } = environment;
 
     switcher.checkColorScheme();
     switcher.toggleByHand();
@@ -263,17 +420,17 @@ test('animated theme toggle cancels stale timers on rapid clicks and reads fresh
     assert.deepEqual(environment.pendingTimerDelays(), [600]);
 
     environment.flushTimer(600);
-    assert.equal(cookies.get('void_theme_override'), 'light');
+    assert.equal(storage.values.get('void_theme_override'), 'light');
     assert.equal(html.classList.contains('theme-dark'), false);
     assert.deepEqual(environment.pendingTimerDelays(), [1000]);
 
-    // Clicking again during the 1000ms cleanup window cancels cleanupTimer and reads fresh 'light' override.
+    // Clicking again during the 1000ms cleanup window cancels cleanupTimer and toggles back to OS dark (cleared).
     switcher.toggleByHand();
     assert.equal(toggle.classList.contains('switching'), true);
     assert.deepEqual(environment.pendingTimerDelays(), [600]);
 
     environment.flushTimer(600);
-    assert.equal(cookies.get('void_theme_override'), 'dark');
+    assert.equal(storage.values.has('void_theme_override'), false);
     assert.equal(html.classList.contains('theme-dark'), true);
     assert.deepEqual(environment.pendingTimerDelays(), [1000]);
 
@@ -282,8 +439,23 @@ test('animated theme toggle cancels stale timers on rapid clicks and reads fresh
     assert.deepEqual(environment.pendingTimerDelays(), []);
 });
 
+test('first-paint templates use localStorage with try/catch and remove cookie/colorScheme coupling', () => {
+    const headTemplate = fs.readFileSync(path.resolve(__dirname, '../../includes/head.php'), 'utf8');
+    const headerTemplate = fs.readFileSync(path.resolve(__dirname, '../../includes/header.php'), 'utf8');
+    const footerTemplate = fs.readFileSync(path.resolve(__dirname, '../../includes/footer.php'), 'utf8');
+
+    assert.match(headTemplate, /window\.localStorage\.getItem\('void_theme_override'\)/);
+    assert.match(headTemplate, /catch\s*\(/);
+    assert.doesNotMatch(headTemplate, /void_theme_override=\(/);
+    assert.doesNotMatch(headTemplate, /\$setting\['colorScheme'\]/);
+    assert.doesNotMatch(headTemplate, /document\.cookie/);
+    assert.doesNotMatch(headerTemplate, /void_theme_override/);
+    assert.doesNotMatch(headerTemplate, /colorScheme/);
+    assert.doesNotMatch(footerTemplate, /data-theme-state=/);
+});
+
 test('serif toggle injects the local stylesheet into head once and preserves the cookie contract', () => {
-    const environment = loadThemeEnvironment(3);
+    const environment = loadThemeEnvironment(false);
     const item = { classList: new FakeClassList() };
 
     environment.context.VOID_Ui.toggleSerif(item, true);

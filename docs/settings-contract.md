@@ -74,7 +74,7 @@ documented
 
 ## 退役键
 
-`darkModeTime`、`followSystemColorScheme`、`bluredLazyload`、`CDNType`、
+`colorScheme`、`darkModeTime`、`followSystemColorScheme`、`bluredLazyload`、`CDNType`、
 `browserLevelLoadingLazy`、`feedContentMode`、`siteBg` 和 `siteBgVertical` 仍登记在 schema
 中，但标记为 `retired`、
 不进入运行时，也不出现在示例和公开设置表格中。

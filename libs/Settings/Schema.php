@@ -68,22 +68,6 @@ class VOID_Settings_Schema
             'indexBannerSubtitle' => self::entry('theme', '', 'string', 'string', array(
                 'form' => array('element' => 'Text', 'default' => '', 'title' => '首页顶部小标题', 'description' => '')
             )),
-            'colorScheme' => self::entry('theme', 3, 'enum', 'colorScheme', array(
-                'allowedValues' => array(1, 2, 3),
-                'compatibilityFallback' => 3,
-                'frontendKey' => 'colorScheme',
-                'form' => array(
-                    'element' => 'Radio',
-                    'options' => array('3' => '跟随设备', '1' => '日间模式', '2' => '夜间模式'),
-                    'default' => '3',
-                    'title' => '主题颜色模式',
-                    'description' => '跟随设备会响应访客设备的深浅色设置，也可以固定使用日间或夜间模式。',
-                    'rules' => array(
-                        array('required', '请选择主题颜色模式。'),
-                        array('enum', '主题颜色模式无效。', array('1', '2', '3'))
-                    )
-                )
-            )),
             'indexStyle' => self::entry('theme', 0, 'enum', 'integerEnum', array(
                 'allowedValues' => array(0, 1),
                 'compatibilityFallback' => 0,
@@ -101,17 +85,17 @@ class VOID_Settings_Schema
             )),
             'serifincontent' => self::entry('theme', false, 'boolean', 'boolean', array(
                 'compatibilityFallback' => false,
-                'form' => array('element' => 'Radio', 'options' => array('0' => '不启用', '1' => '启用'), 'default' => '0', 'title' => '文章内容使用衬线体', 'description' => '是否对文章内容启用衬线体（思源宋体）。字体由主题本地提供。')
+                'form' => array('element' => 'Radio', 'options' => array('0' => '不启用', '1' => '启用'), 'default' => '0', 'title' => '文章内容使用衬线体', 'description' => '文章正文默认使用衬线体（思源宋体，主题已内置）。')
             )),
             'lazyload' => self::entry('theme', true, 'boolean', 'boolean', array(
                 'compatibilityFallback' => true,
                 'frontendKey' => 'lazyload',
-                'form' => array('element' => 'Radio', 'options' => array('1' => '启用', '0' => '不启用'), 'default' => '1', 'title' => '内容图片懒加载', 'description' => '启用后，普通正文图片与友链缩略图使用浏览器原生懒加载，Gallery 使用分批脚本加载；头图、首页与归档封面、表情由主题自动安排加载优先级。')
+                'form' => array('element' => 'Radio', 'options' => array('1' => '启用', '0' => '不启用'), 'default' => '1', 'title' => '内容图片懒加载', 'description' => '启用后，普通正文、独立页面图片与友链缩略图使用浏览器原生懒加载。')
             )),
             'enableMath' => self::entry('theme', false, 'boolean', 'boolean', array(
                 'compatibilityFallback' => false,
                 'frontendKey' => 'enableMath',
-                'form' => array('element' => 'Radio', 'options' => array('0' => '不启用', '1' => '启用'), 'default' => '0', 'title' => '启用数学公式解析', 'description' => '是否启用数学公式解析（MathJax 4）。启用后仅在检测到公式的页面加载相关资源。')
+                'form' => array('element' => 'Radio', 'options' => array('0' => '不启用', '1' => '启用'), 'default' => '0', 'title' => '启用数学公式解析', 'description' => '使用 MathJax 4 渲染数学公式，仅在含公式的页面加载。')
             )),
             'commentNotification' => self::entry('theme', '', 'string', 'raw', array(
                 'legacyAdvancedFallback' => true,
@@ -119,7 +103,7 @@ class VOID_Settings_Schema
                     'element' => 'Textarea',
                     'default' => '',
                     'title' => '评论提示语',
-                    'description' => '显示在评论框下方的提示信息，留空不显示。支持换行，以及 Markdown 或 HTML 格式的加粗、斜体、删除线、行内代码与链接（链接仅接受 HTTP(S) 或站内相对地址）。'
+                    'description' => '显示在评论框下方，留空不显示。支持换行，以及常用的 Markdown / HTML 排版和链接。'
                 )
             )),
             'head' => self::entry('theme', '', 'string', 'raw', array(
@@ -132,16 +116,16 @@ class VOID_Settings_Schema
             'pjax' => self::entry('theme', true, 'boolean', 'boolean', array(
                 'compatibilityFallback' => false,
                 'frontendKey' => 'PJAX',
-                'form' => array('element' => 'Radio', 'options' => array('1' => '启用', '0' => '不启用'), 'default' => '1', 'title' => '启用 PJAX', 'description' => '使用 PJAX 进行站内页面的局部无刷新切换，通常建议开启；如与自定义脚本或插件不兼容，可关闭。')
+                'form' => array('element' => 'Radio', 'options' => array('1' => '启用', '0' => '不启用'), 'default' => '1', 'title' => '启用 PJAX', 'description' => '开启站内无刷新切换；如与自定义脚本或插件冲突可关闭。')
             )),
             'pjaxreload' => self::entry('theme', '', 'string', 'raw', array(
-                'form' => array('element' => 'Textarea', 'default' => null, 'title' => 'PJAX 重载函数', 'description' => '仅在站点已有自定义脚本需要在 PJAX 切换后重新执行时填写；普通情况下留空。')
+                'form' => array('element' => 'Textarea', 'default' => null, 'title' => 'PJAX 重载函数', 'description' => '需要自定义脚本在 PJAX 切页后重新执行时填写，一般留空即可。')
             )),
             'serviceworker' => self::entry('theme', '', 'string', 'string', array(
-                'form' => array('element' => 'Text', 'default' => null, 'title' => '自定义 Service Worker', 'description' => '如果你知道这是什么，请把你的 SW 文件（例如主题 assets 文件夹下的 VOIDCacheRule.js）复制一份到<b>站点根目录</b>，并在这里填写文件名（例如 VOIDCacheRule.js）；Typecho 安装在子目录时，请放在 Typecho 所在目录并填写含子目录的路径（例如 blog/VOIDCacheRule.js）。若不知道该选项含义，请留空此项。')
+                'form' => array('element' => 'Text', 'default' => null, 'title' => '自定义 Service Worker', 'description' => '如果你知道这是什么，请将主题 assets 下的 VOIDCacheRule.js 复制到<b>站点根目录</b>并填文件名（子目录站点连同目录一起填，如 blog/VOIDCacheRule.js）；不清楚请留空。')
             )),
             'advance' => self::entry('theme', '', 'json', 'raw', array(
-                'form' => array('element' => 'Textarea', 'default' => null, 'title' => '超高级设置', 'description' => '请参阅<a href="https://github.com/mikusaa/Typecho-Theme-VOID/blob/master/docs/advanceSetting.md" target="_blank" rel="noopener noreferrer">超高级设置说明</a>，并从 advanceSetting.sample.json 选取所需配置。'),
+                'form' => array('element' => 'Textarea', 'default' => null, 'title' => '超高级设置', 'description' => '用法见<a href="https://github.com/mikusaa/Typecho-Theme-VOID/blob/master/docs/advanceSetting.md" target="_blank" rel="noopener noreferrer">超高级设置说明</a>，可参考 advanceSetting.sample.json 填写。'),
                 'includeInRuntime' => false
             )),
 
@@ -182,6 +166,7 @@ class VOID_Settings_Schema
             'commentFoldThreshold' => self::entry('advanced', array(5, 1.5), 'tuple', 'commentFoldThreshold'),
 
             // Retired keys stay recognized so they can never re-enter runtime settings.
+            'colorScheme' => self::retired(),
             'darkModeTime' => self::retired(),
             'followSystemColorScheme' => self::retired(),
             'bluredLazyload' => self::retired(),
@@ -209,7 +194,7 @@ class VOID_Settings_Schema
                 'form' => array('element' => 'Hidden', 'default' => null, 'title' => '封面尺寸元数据')
             )),
             'bannerSource' => self::entry('field', null, 'string|null', 'nullableString', array(
-                'form' => array('element' => 'Text', 'default' => null, 'title' => '主图来源', 'description' => '输入来源信息，该信息会显示在题图标题区元信息下方。支持 markdown 格式。')
+                'form' => array('element' => 'Text', 'default' => null, 'title' => '主图来源', 'description' => '主图署名或出处说明，支持 Markdown 链接。')
             )),
             'bannerStyle' => self::entry('field', 0, 'enum', 'integerEnum', array(
                 'allowedValues' => array(0, 1, 2),

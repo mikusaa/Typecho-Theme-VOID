@@ -455,15 +455,6 @@ class Utils
     }
 
     /**
-     * 规范化主题颜色模式，旧定时模式及非法值统一迁移为跟随设备。
-     */
-    public static function normalizeColorScheme($value)
-    {
-        require_once __DIR__ . '/Settings/bootstrap.php';
-        return VOID_Settings_Resolver::normalizeColorScheme($value);
-    }
-
-    /**
      * 返回经过校验的 HTTP(S) 或相对 URL，非法输入返回 null。
      */
     public static function getSafeHttpUrl($value)
